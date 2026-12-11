@@ -3,19 +3,19 @@
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  UploadCloud,
-  FileSpreadsheet,
-  CheckCircle2,
   AlertCircle,
   ArrowRight,
   BookOpen,
-  Users,
   Building2,
-  Layers,
-  Sparkles,
-  RefreshCw,
+  CheckCircle2,
   Download,
+  FileSpreadsheet,
+  Layers,
+  RefreshCw,
+  UploadCloud,
+  Users,
 } from "lucide-react";
+import { apiUrl } from "@/lib/api";
 
 type IngestionStats = {
   inserted_publications?: number;
@@ -36,6 +36,23 @@ type UploadResult = {
   count?: number;
 };
 
+const SUPPORTED_COLUMNS = [
+  "ชื่อบทความ (Title / Title_TH / Title_EN)",
+  "ผู้แต่ง (Authors)",
+  "วารสาร (Journal)",
+  "ปีที่ตีพิมพ์ (Year)",
+  "Quartile (Q1–Q4)",
+  "Percentile",
+  "DOI",
+  "Scopus ID",
+  "SDG Goals",
+  "Volume / Issue / Pages",
+  "ชื่อโครงการ / หัวหน้าโครงการ",
+  "ประเภททุน / แหล่งทุน",
+  "งบประมาณสนับสนุน",
+  "ปีงบประมาณ / สถานะ",
+];
+
 export default function UploadPage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -53,7 +70,7 @@ export default function UploadPage() {
     setResult(null);
 
     try {
-      const response = await fetch("http://localhost:5000/api/upload", {
+      const response = await fetch(apiUrl("/api/upload"), {
         method: "POST",
         body: formData,
       });
@@ -66,7 +83,11 @@ export default function UploadPage() {
       setResult(data);
       setFileName(file.name);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการนำเข้าไฟล์");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "ไม่สามารถเชื่อมต่อ Backend API เพื่อประมวลผลไฟล์ได้"
+      );
     } finally {
       setLoading(false);
     }
@@ -91,25 +112,39 @@ export default function UploadPage() {
   };
 
   return (
-    <main className="upload-page page-shell min-h-screen pb-16 pt-8 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-4xl space-y-8">
-        {/* HEADER */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-cyan-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Excel Importer & Relational Mapper</span>
+    <main className="flex-1 bg-[#F8F9FA] text-gray-900">
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+        {/* Clean Single-Level Page Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-gray-200 pb-5">
+          <div>
+            <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
+              <Link href="/" className="hover:text-[#C2410C]">
+                หน้าแรก
+              </Link>
+              <span>/</span>
+              <span className="text-gray-800 font-medium">นำเข้าข้อมูล Excel</span>
+            </nav>
+            <h1 className="font-heading text-2xl font-bold text-gray-900">
+              นำเข้าข้อมูลวิจัยและทุนจากไฟล์ Excel
+            </h1>
+            <p className="mt-1 text-sm text-gray-500">
+              รองรับไฟล์ .xlsx และ .xls สำหรับบทความตีพิมพ์และโครงการทุนวิจัยหลาย Sheet อัตโนมัติ
+            </p>
           </div>
-          <h1 className="text-3xl font-extrabold text-white sm:text-4xl tracking-tight">
-            นำเข้าข้อมูลวิจัยและทุน (Excel)
-          </h1>
-          <p className="max-w-xl mx-auto text-sm sm:text-base text-slate-400">
-            ระบบวิเคราะห์หัวตารางหลายรูปแบบ แยกรายชื่อผู้แต่ง และนำเข้าทุนภายใน/ภายนอกหลาย Sheet ให้อัตโนมัติ
-          </p>
+
+          <a
+            href="/kmutnb_publication_template.xlsx"
+            download="kmutnb_publication_template.xlsx"
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition self-start sm:self-auto"
+          >
+            <Download className="h-3.5 w-3.5 text-[#15803D]" />
+            <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
+          </a>
         </div>
 
-        {/* UPLOAD ZONE */}
+        {/* Upload Zone */}
         {!result && (
-          <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl backdrop-blur-xl space-y-6">
+          <section className="rounded-lg border border-gray-200 bg-white p-6 sm:p-8 space-y-6">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -117,54 +152,49 @@ export default function UploadPage() {
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
-              className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 sm:p-14 text-center transition duration-300 ${
+              className={`flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-10 text-center transition ${
                 dragging
-                  ? "border-cyan-400 bg-cyan-500/10 scale-[1.01]"
-                  : "border-slate-700 bg-slate-950/70 hover:border-slate-600"
+                  ? "border-[#C2410C] bg-orange-50/50"
+                  : "border-gray-300 bg-gray-50/60 hover:border-gray-400"
               }`}
             >
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 mb-4 shadow-lg shadow-cyan-500/10">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white border border-gray-200 text-[#15803D]">
                 {loading ? (
-                  <RefreshCw className="h-8 w-8 animate-spin text-cyan-400" />
+                  <RefreshCw className="h-6 w-6 animate-spin" />
                 ) : (
-                  <UploadCloud className="h-8 w-8 text-cyan-400" />
+                  <UploadCloud className="h-6 w-6" />
                 )}
               </div>
 
               {loading ? (
-                <div className="space-y-2">
-                  <h3 className="text-lg font-bold text-white">กำลังประมวลผลไฟล์...</h3>
-                  <p className="text-xs text-slate-400">
-                    กำลังอ่านข้อมูล, สร้างความสัมพันธ์นักวิจัย, วารสาร และ SDG
+                <div className="space-y-1">
+                  <h2 className="font-heading text-base font-semibold text-gray-900">
+                    กำลังประมวลผลไฟล์...
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    กำลังตรวจสอบหัวตาราง จับคู่นักวิจัย วารสาร และเชื่อมโยงฐานข้อมูล
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-white">
-                      {fileName ? fileName : "ลากไฟล์ Excel (.xlsx, .xls) มาวางที่นี่"}
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">หรือคลิกปุ่มด้านล่างเพื่อเลือกไฟล์จากเครื่องของคุณ</p>
+                    <h2 className="font-heading text-base font-semibold text-gray-900">
+                      {fileName || "ลากไฟล์ Excel (.xlsx, .xls) มาวางในพื้นที่นี้"}
+                    </h2>
+                    <p className="mt-1 text-xs text-gray-500">
+                      หรือคลิกปุ่มด้านล่างเพื่อเลือกไฟล์จากเครื่องคอมพิวเตอร์ของคุณ
+                    </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <div className="pt-1">
                     <button
                       type="button"
                       onClick={() => inputRef.current?.click()}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 active:scale-95 transition"
+                      className="inline-flex items-center gap-2 rounded-md bg-[#C2410C] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#9A3412] transition"
                     >
                       <FileSpreadsheet className="h-4 w-4" />
                       <span>เลือกไฟล์ Excel</span>
                     </button>
-
-                    <a
-                      href="/kmutnb_publication_template.xlsx"
-                      download="kmutnb_publication_template.xlsx"
-                      className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95"
-                    >
-                      <Download className="h-4 w-4 text-cyan-400" />
-                      <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
-                    </a>
                   </div>
 
                   <input
@@ -178,39 +208,22 @@ export default function UploadPage() {
               )}
             </div>
 
-            {/* Error Display */}
             {errorMsg && (
-              <div className="flex items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs sm:text-sm text-rose-300">
-                <AlertCircle className="h-5 w-5 text-rose-400 shrink-0" />
+              <div className="flex items-center gap-2.5 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+                <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Supported Column Info Box */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                โครงสร้างคอลัมน์ที่รองรับ (Auto-detection):
-              </h4>
-              <div className="flex flex-wrap gap-2 text-xs">
-                {[
-                  "ชื่อบทความ (Title / Title_TH / Title_EN)",
-                  "ผู้แต่ง (Authors)",
-                  "วารสาร (Journal)",
-                  "ปีที่ตีพิมพ์ (Year)",
-                  "Quartile (Q1-Q4)",
-                  "Percentile",
-                  "DOI",
-                  "Scopus ID",
-                  "SDG Goals",
-                  "Volume / Issue / Pages",
-                  "ชื่อโครงการ / หัวหน้าโครงการ",
-                  "ประเภททุน / แหล่งทุน",
-                  "งบประมาณสนับสนุน",
-                  "ปีงบประมาณ / สถานะ",
-                ].map((col) => (
+            <div className="border-t border-gray-100 pt-5 space-y-2.5">
+              <h3 className="text-xs font-semibold text-gray-700">
+                คอลัมน์ข้อมูลที่ระบบรองรับการตรวจจับอัตโนมัติ (Auto-detection)
+              </h3>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {SUPPORTED_COLUMNS.map((col) => (
                   <span
                     key={col}
-                    className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1 text-slate-300"
+                    className="rounded border border-gray-200 bg-gray-50 px-2.5 py-1 text-gray-600"
                   >
                     {col}
                   </span>
@@ -220,72 +233,64 @@ export default function UploadPage() {
           </section>
         )}
 
-        {/* SUCCESS SUMMARY CARD */}
+        {/* Success Summary */}
         {result && (
-          <section className="rounded-3xl border border-emerald-500/30 bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 p-8 shadow-2xl space-y-6 animate-in fade-in zoom-in-95 duration-300">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+          <section className="rounded-lg border border-emerald-200 bg-white p-6 sm:p-8 space-y-6">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200 text-[#15803D]">
                 <CheckCircle2 className="h-6 w-6" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-white">นำเข้าข้อมูลสำเร็จเรียบร้อย!</h2>
-                <p className="text-xs sm:text-sm text-slate-300 mt-0.5">{result.message}</p>
+                <h2 className="font-heading text-lg font-bold text-gray-900">
+                  นำเข้าข้อมูลสำเร็จเรียบร้อย
+                </h2>
+                <p className="text-xs text-gray-600 mt-0.5">{result.message}</p>
               </div>
             </div>
 
-            {/* Ingestion Stats Breakdown */}
             {result.stats && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-center">
-                  <div className="flex items-center justify-center text-cyan-400 mb-1">
-                    <BookOpen className="h-5 w-5" />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+                  <BookOpen className="mx-auto h-4 w-4 text-[#C2410C] mb-1.5" />
+                  <div className="font-heading text-2xl font-bold text-gray-900 tabular-nums">
+                    {result.stats.inserted_publications ?? 0}
                   </div>
-                  <div className="text-2xl font-bold text-white">
-                    {result.stats.inserted_publications}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">บทความตีพิมพ์</div>
+                  <div className="text-xs text-gray-500 mt-0.5">บทความตีพิมพ์</div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-center">
-                  <div className="flex items-center justify-center text-blue-400 mb-1">
-                    <Users className="h-5 w-5" />
+                <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+                  <Users className="mx-auto h-4 w-4 text-[#D97706] mb-1.5" />
+                  <div className="font-heading text-2xl font-bold text-gray-900 tabular-nums">
+                    {result.stats.inserted_researchers ?? 0}
                   </div>
-                  <div className="text-2xl font-bold text-white">
-                    {result.stats.inserted_researchers}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">นักวิจัยใหม่</div>
+                  <div className="text-xs text-gray-500 mt-0.5">นักวิจัยใหม่</div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-center">
-                  <div className="flex items-center justify-center text-teal-400 mb-1">
-                    <Building2 className="h-5 w-5" />
+                <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+                  <Building2 className="mx-auto h-4 w-4 text-gray-600 mb-1.5" />
+                  <div className="font-heading text-2xl font-bold text-gray-900 tabular-nums">
+                    {result.stats.inserted_journals ?? 0}
                   </div>
-                  <div className="text-2xl font-bold text-white">
-                    {result.stats.inserted_journals}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">วารสารใหม่</div>
+                  <div className="text-xs text-gray-500 mt-0.5">วารสารใหม่</div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-center">
-                  <div className="flex items-center justify-center text-emerald-400 mb-1">
-                    <Layers className="h-5 w-5" />
+                <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+                  <Layers className="mx-auto h-4 w-4 text-[#15803D] mb-1.5" />
+                  <div className="font-heading text-2xl font-bold text-gray-900 tabular-nums">
+                    {result.stats.inserted_sdgs ?? 0}
                   </div>
-                  <div className="text-2xl font-bold text-white">
-                    {result.stats.inserted_sdgs}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">แท็ก SDG</div>
+                  <div className="text-xs text-gray-500 mt-0.5">แท็ก SDG</div>
                 </div>
               </div>
             )}
 
-            <div className="flex flex-wrap gap-4 pt-4 border-t border-slate-800">
+            <div className="flex flex-wrap gap-3 border-t border-gray-100 pt-5">
               <Link
                 href="/records"
-                className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-400 transition active:scale-95 shadow-lg shadow-cyan-500/25"
+                className="inline-flex items-center gap-2 rounded-md bg-[#C2410C] px-4 py-2 text-xs font-medium text-white hover:bg-[#9A3412] transition"
               >
-                <BookOpen className="h-4 w-4" />
-                <span>ไปที่คลังผลงานวิจัย</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>ไปที่ทะเบียนผลงานตีพิมพ์</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </Link>
               <button
                 type="button"
@@ -293,7 +298,7 @@ export default function UploadPage() {
                   setResult(null);
                   setFileName("");
                 }}
-                className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-700 hover:text-white transition"
+                className="rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition"
               >
                 นำเข้าไฟล์อื่นเพิ่มเติม
               </button>

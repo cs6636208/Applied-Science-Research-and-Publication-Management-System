@@ -3,88 +3,115 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  BookOpen,
-  ChevronRight,
-  FolderKanban,
-  LayoutDashboard,
-  Menu,
-  Target,
-  UploadCloud,
-  Users,
-  X,
-} from "lucide-react";
+import { Menu, X } from "lucide-react";
 
-const navItems = [
-  { name: "ภาพรวมระบบ", href: "/", icon: LayoutDashboard, hint: "Dashboard" },
-  { name: "ผลงานตีพิมพ์", href: "/records", icon: BookOpen, hint: "Publications" },
-  { name: "ทุนและโครงการวิจัย", href: "/projects", icon: FolderKanban, hint: "Projects & Grants" },
-  { name: "คณาจารย์และนักวิจัย", href: "/researchers", icon: Users, hint: "Researchers" },
-  { name: "นำเข้าข้อมูล Excel", href: "/upload", icon: UploadCloud, hint: "Import Data" },
-  { name: "ตัวชี้วัดและเป้าหมาย", href: "/#kpi-section", icon: Target, hint: "Plan KPI" },
+const NAV_ITEMS = [
+  { label: "ภาพรวมและตัวชี้วัด", href: "/" },
+  { label: "ผลงานตีพิมพ์", href: "/records" },
+  { label: "ทุนและโครงการวิจัย", href: "/projects" },
+  { label: "คณาจารย์และนักวิจัย", href: "/researchers" },
+  { label: "นำเข้าข้อมูล Excel", href: "/upload" },
 ];
 
-function Brand() {
-  return (
-    <Link href="/" className="sidebar-brand" aria-label="หน้าหลักระบบบริหารจัดการงานวิจัย">
-      <span className="sidebar-brand-mark">AS</span>
-      <span className="sidebar-brand-copy">
-        <strong>Research System</strong>
-        <small>Applied Science</small>
-      </span>
-    </Link>
-  );
-}
-
-function NavLinks({ closeMenu }: { closeMenu?: () => void }) {
-  const pathname = usePathname();
-  return (
-    <nav className="app-nav" aria-label="เมนูหลัก">
-      <p className="app-nav-label">เมนูหลัก</p>
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const isActive = item.href.includes("#") ? false : pathname === item.href;
-        return (
-          <Link key={item.href} href={item.href} onClick={closeMenu} className={`app-nav-link ${isActive ? "is-active" : ""}`}>
-            <Icon className="app-nav-icon" />
-            <span className="app-nav-text"><strong>{item.name}</strong><small>{item.hint}</small></span>
-            {isActive && <ChevronRight className="app-nav-arrow" />}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 export default function Navbar() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   return (
-    <>
-      <aside className="app-sidebar">
-        <Brand />
-        <div className="sidebar-system-name">
-          <span>ระบบบริหารจัดการงานวิจัยและผลงานตีพิมพ์คณะวิทยาศาสตร์ประยุกต์</span>
-        </div>
-        <NavLinks />
-        <div className="sidebar-bottom">
-          <div className="sidebar-status"><span /> ระบบพร้อมใช้งาน</div>
-          <p>Applied Science Research and<br />Publication Management System</p>
-        </div>
-      </aside>
+    <header className="sticky top-0 z-50 w-full bg-white border-b border-gray-200">
+      {/* Subtle 2px institutional top rule */}
+      <div className="h-[3px] w-full bg-gradient-to-r from-[#EAB308] via-[#EA580C] to-[#B91C1C]" />
 
-      <header className="mobile-topbar">
-        <Brand />
-        <button className="mobile-nav-toggle" onClick={() => setMobileMenuOpen((open) => !open)} aria-label="เปิดเมนู">
-          {mobileMenuOpen ? <X /> : <Menu />}
+      {/* Restrained Utility Bar */}
+      <div className="hidden sm:block bg-[#F7F6F3] border-b border-gray-200/80">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-1.5 text-[11px] text-gray-600 sm:px-6 lg:px-8">
+          <span className="font-medium text-gray-700">
+            คณะวิทยาศาสตร์ประยุกต์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
+          </span>
+          <div className="flex items-center gap-4">
+            <span>ส่วนงานวิจัย สำนักงานคณบดี • โทร. 02-555-2000 ต่อ 4243</span>
+            <span className="text-gray-300">|</span>
+            <span className="font-semibold text-[#B45309]">ปีงบประมาณ พ.ศ. 2569</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Header Row */}
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        {/* Brand Logo Only */}
+        <Link
+          href="/"
+          aria-label="หน้าแรก ระบบบริหารจัดการงานวิจัยและผลงานตีพิมพ์ คณะวิทยาศาสตร์ประยุกต์"
+          className="flex items-center shrink-0"
+        >
+          <img
+            src="/sci-kmutnb-logo.png"
+            alt="ตราคณะวิทยาศาสตร์ประยุกต์ มจพ."
+            className="h-11 w-11 object-contain"
+          />
+        </Link>
+
+        {/* Desktop Navigation — Classic Underlined Institutional Nav */}
+        <nav className="hidden lg:flex h-full items-center gap-1" aria-label="เมนูหลัก">
+          {NAV_ITEMS.map((item) => {
+            const isActive =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`relative flex h-full items-center px-3.5 text-[13px] font-medium transition-colors ${
+                  isActive
+                    ? "text-[#C2410C] font-semibold"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                {item.label}
+                {isActive && (
+                  <span className="absolute inset-x-3 bottom-0 h-[2px] bg-[#C2410C]" />
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Mobile Menu Button */}
+        <button
+          type="button"
+          onClick={() => setMobileOpen((prev) => !prev)}
+          className="lg:hidden inline-flex items-center justify-center rounded-md border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+          aria-label="เปิดหรือปิดเมนูหลัก"
+        >
+          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-      </header>
+      </div>
 
-      {mobileMenuOpen && (
-        <div className="mobile-nav-drawer">
-          <NavLinks closeMenu={() => setMobileMenuOpen(false)} />
-          <div className="sidebar-bottom"><div className="sidebar-status"><span /> ระบบพร้อมใช้งาน</div></div>
-        </div>
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <nav
+          className="lg:hidden border-t border-gray-200 bg-white px-4 py-2 space-y-0.5"
+          aria-label="เมนูมือถือ"
+        >
+          {NAV_ITEMS.map((item) => {
+            const isActive =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileOpen(false)}
+                className={`block rounded-md px-3 py-2.5 text-sm font-medium ${
+                  isActive
+                    ? "bg-orange-50 text-[#C2410C] font-semibold"
+                    : "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
       )}
-    </>
+    </header>
   );
 }
