@@ -4,15 +4,28 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Building,
+  Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  FileSpreadsheet,
   FolderKanban,
   Search,
   User,
   X,
 } from "lucide-react";
 import { apiUrl } from "@/lib/api";
+
+type ProjectResearcher = {
+  researcher_id: number;
+  prefix_title?: string | null;
+  full_name_th: string;
+  full_name_en?: string | null;
+  academic_position?: string | null;
+  department_name?: string | null;
+  role: string;
+};
 
 type Project = {
   id: number;
@@ -27,11 +40,14 @@ type Project = {
   status: string | null;
   funding_source_name: string | null;
   funding_source_type: string | null;
-  researchers: {
-    researcher_id: number;
-    full_name_th: string;
-    role: string;
-  }[];
+  researchers: ProjectResearcher[];
+};
+
+type ProjectDetail = Project & {
+  source_file?: string | null;
+  source_sheet?: string | null;
+  source_row_number?: number | null;
+  source_raw_data?: Record<string, unknown> | null;
 };
 
 const FISCAL_YEARS = [2569, 2568, 2567, 2566, 2565, 2564];
@@ -41,6 +57,74 @@ const EXTERNAL_TAGS = [
   { label: "บริษัทเอกชน", key: "บริษัท" },
   { label: "ภาคอุตสาหกรรม", key: "อุตสาหกรรม" },
 ];
+
+const WORKFLOW_STEPS = [
+  { key: "disburse", label: "เบิกงบประมาณ" },
+  { key: "progress", label: "รายงานความก้าวหน้า" },
+  { key: "final", label: "ส่งรายงานฉบับสมบูรณ์" },
+  { key: "closed", label: "ปิดโครงการ" },
+];
+
+function getWorkflowStepIndex(status?: string | null, rawData?: Record<string, unknown> | null): number {
+  const statusText = (status || "").toLowerCase();
+  const hasClosedDate = Boolean(
+    rawData &&
+      Object.entries(rawData).some(
+        ([k, v]) => k.includes("วันที่ปิดทุน") && v !== null && String(v).trim() !== ""
+      )
+  );
+  // "สิ้นสุดสัญญา" (Contract End Date) is NOT "ปิดทุน" (Closed Grant).
+  if (statusText.includes("ยังไม่ปิดทุน") || statusText.includes("ขยายเวลา")) {
+    return 1;
+  }
+  if (
+    statusText.includes("ปิดทุน") ||
+    statusText.includes("ปิดโครงการ") ||
+    statusText.includes("เสร็จสิ้น") ||
+    hasClosedDate
+  ) {
+    return 3;
+  }
+  if (statusText.includes("ฉบับสมบูรณ์") || statusText.includes("ส่งเล่ม") || statusText.includes("ตีพิมพ์")) {
+    return 2;
+  }
+  if (statusText.includes("ความก้าวหน้า") || statusText.includes("รายงาน") || statusText.includes("50%")) {
+    return 1;
+  }
+  return 0;
+}
+
+function inferFiscalYear(year: number | null, code?: string | null): string {
+  if (year) return String(year < 2500 ? year + 543 : year);
+  if (code) {
+    const match = code.match(/(?:^|-)(\d{2})(?:-|$)/);
+    if (match) {
+      const twoDigit = parseInt(match[1], 10);
+      if (twoDigit >= 55 && twoDigit <= 75) return `25${twoDigit}`;
+    }
+    const fiveDigit = code.match(/^(\d{2})\d{4}/);
+    if (fiveDigit) {
+      const twoDigit = parseInt(fiveDigit[1], 10);
+      if (twoDigit >= 55 && twoDigit <= 75) return `25${twoDigit}`;
+    }
+  }
+  return "-";
+}
+
+function extractRawEntries(rawData?: Record<string, unknown> | null): { key: string; value: string }[] {
+  if (!rawData || typeof rawData !== "object") return [];
+  const entries: { key: string; value: string }[] = [];
+  for (const [k, v] of Object.entries(rawData)) {
+    if (v === null || v === undefined) continue;
+    const text = String(v).trim();
+    if (!text || text.toLowerCase() === "nan" || text.toLowerCase() === "none" || text === "-") {
+      continue;
+    }
+    const label = k.startsWith("column_") ? `คอลัมน์เพิ่มเติม (${k.replace("column_", "#")})` : k;
+    entries.push({ key: label, value: text });
+  }
+  return entries;
+}
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -53,6 +137,11 @@ export default function ProjectsPage() {
   const [selectedYear, setSelectedYear] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [initialized, setInitialized] = useState(false);
+
+  // Detail modal state
+  const [activeProject, setActiveProject] = useState<ProjectDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
   const limit = 20;
 
   useEffect(() => {
@@ -115,6 +204,22 @@ export default function ProjectsPage() {
     }
   };
 
+  const openProjectDetail = async (proj: Project) => {
+    setActiveProject(proj);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(apiUrl(`/api/projects/${proj.id}`));
+      if (res.ok) {
+        const fullData: ProjectDetail = await res.json();
+        setActiveProject(fullData);
+      }
+    } catch {
+      console.warn("Unable to load extended project details.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setCurrentPage(1);
@@ -136,11 +241,6 @@ export default function ProjectsPage() {
     const num = parseFloat(val);
     if (Number.isNaN(num)) return val;
     return `${num.toLocaleString("th-TH", { maximumFractionDigits: 0 })} บาท`;
-  };
-
-  const displayYear = (year: number | null) => {
-    if (!year) return "-";
-    return year < 2500 ? year + 543 : year;
   };
 
   const classifyGrant = (proj: Project) => {
@@ -234,8 +334,14 @@ export default function ProjectsPage() {
     subTypeFilter !== "ALL" ||
     selectedYear !== "ALL";
 
+  const activeGrantMeta = activeProject ? classifyGrant(activeProject) : null;
+  const activeStepIdx = activeProject
+    ? getWorkflowStepIndex(activeProject.status, activeProject.source_raw_data)
+    : 0;
+  const rawEntries = activeProject ? extractRawEntries(activeProject.source_raw_data) : [];
+
   return (
-    <main className="flex-1 bg-[#F8F9FA] text-gray-900">
+    <main className="flex-1 bg-transparent text-gray-900">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         {/* Clean Single-Level Page Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-gray-200 pb-5">
@@ -251,7 +357,7 @@ export default function ProjectsPage() {
               ทะเบียนทุนและโครงการวิจัย
             </h1>
             <p className="mt-1 text-sm text-gray-500">
-              จำแนกทุนวิจัยภายในมหาวิทยาลัย ทุนคณะวิทยาศาสตร์ประยุกต์ และทุนวิจัยจากหน่วยงานภายนอก
+              จำแนกทุนวิจัยภายในมหาวิทยาลัย ทุนคณะวิทยาศาสตร์ประยุกต์ และทุนวิจัยจากหน่วยงานภายนอก — คลิกที่โครงการเพื่อดูรายละเอียดทั้งหมด
             </p>
           </div>
 
@@ -265,7 +371,7 @@ export default function ProjectsPage() {
         </div>
 
         {/* Filter Bar */}
-        <section className="rounded-lg border border-gray-200 bg-white p-5 space-y-4">
+        <section className="surface-card rounded-xl p-5 space-y-4">
           <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3 md:flex-row">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -278,7 +384,7 @@ export default function ProjectsPage() {
               />
             </div>
 
-            <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5 text-xs">
+            <div className="surface-recessed inline-flex rounded-lg p-0.5 text-xs">
               {(
                 [
                   { id: "ALL", label: "ทั้งหมด" },
@@ -323,7 +429,7 @@ export default function ProjectsPage() {
 
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#C2410C] px-4 py-2 text-xs font-medium text-white hover:bg-[#9A3412] transition"
+              className="btn-primary inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-medium"
             >
               <Search className="h-3.5 w-3.5" />
               <span>ค้นหา</span>
@@ -430,7 +536,8 @@ export default function ProjectsPage() {
               return (
                 <article
                   key={proj.id}
-                  className="rounded-lg border border-gray-200 bg-white p-5 hover:border-gray-300 transition space-y-3.5"
+                  onClick={() => openProjectDetail(proj)}
+                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-orange-300 space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -438,7 +545,7 @@ export default function ProjectsPage() {
                         {proj.project_code || `#${proj.id}`}
                       </span>
                       <span className="text-gray-500">
-                        ปีงบประมาณ {displayYear(proj.fiscal_year)}
+                        ปีงบประมาณ {inferFiscalYear(proj.fiscal_year, proj.project_code)}
                       </span>
                     </div>
 
@@ -450,7 +557,7 @@ export default function ProjectsPage() {
                   </div>
 
                   <div>
-                    <h2 className="font-heading text-base font-semibold text-gray-900 leading-snug">
+                    <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#C2410C] transition leading-snug">
                       {proj.title_th || proj.title_en || "ไม่ระบุชื่อโครงการ"}
                     </h2>
                     {proj.title_en && proj.title_th && (
@@ -468,6 +575,7 @@ export default function ProjectsPage() {
                         {proj.researchers && proj.researchers.length > 0 ? (
                           proj.researchers.map((r, i) => (
                             <span key={r.researcher_id || i} className="block">
+                              {r.prefix_title ? `${r.prefix_title} ` : ""}
                               {r.full_name_th || "ไม่ระบุชื่อ"}
                               {r.role ? ` (${r.role})` : ""}
                             </span>
@@ -504,6 +612,11 @@ export default function ProjectsPage() {
                         {proj.status || "อยู่ระหว่างดำเนินโครงการตามสัญญา"}
                       </strong>
                     </span>
+
+                    <span className="inline-flex items-center gap-1 font-medium text-[#C2410C] group-hover:underline">
+                      <span>ดูรายละเอียดโครงการ</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
                   </div>
                 </article>
               );
@@ -537,6 +650,204 @@ export default function ProjectsPage() {
               <span>ถัดไป</span>
               <ChevronRight className="h-4 w-4" />
             </button>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* PROJECT DETAIL MODAL (คลิกดูรายละเอียดเต็ม + ข้อมูลต้นทาง Excel)    */}
+        {/* ================================================================= */}
+        {activeProject && (
+          <div
+            onClick={() => setActiveProject(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl"
+            >
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded bg-gray-100 px-2 py-0.5 font-mono font-semibold text-gray-800">
+                      {activeProject.project_code || `#${activeProject.id}`}
+                    </span>
+                    {activeGrantMeta && (
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${activeGrantMeta.badge}`}
+                      >
+                        {activeGrantMeta.sub}
+                      </span>
+                    )}
+                    <span className="text-gray-500">
+                      ปีงบประมาณ {inferFiscalYear(activeProject.fiscal_year, activeProject.project_code)}
+                    </span>
+                  </div>
+                  <h2 className="font-heading text-lg font-bold text-gray-900 leading-snug">
+                    {activeProject.title_th || activeProject.title_en || "ไม่ระบุชื่อโครงการ"}
+                  </h2>
+                  {activeProject.title_en && activeProject.title_th && (
+                    <p className="text-xs text-gray-500">{activeProject.title_en}</p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveProject(null)}
+                  className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 shrink-0"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                {/* 4-Stage Project Tracking Stepper */}
+                <div className="rounded-md border border-gray-200 bg-gray-50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-gray-700">สถานะการติดตามโครงการ</span>
+                    <span className="font-semibold text-[#C2410C]">
+                      {activeProject.status || "อยู่ระหว่างดำเนินโครงการตามสัญญา"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {WORKFLOW_STEPS.map((step, idx) => {
+                      const done = idx <= activeStepIdx;
+                      return (
+                        <div
+                          key={step.key}
+                          className={`flex items-center gap-1.5 rounded border px-2.5 py-2 text-[11px] font-medium ${
+                            done
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              : "border-gray-200 bg-white text-gray-400"
+                          }`}
+                        >
+                          <CheckCircle2
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              done ? "text-[#15803D]" : "text-gray-300"
+                            }`}
+                          />
+                          <span className="truncate">
+                            {idx + 1}. {step.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Key Info Grid */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
+                  <div className="rounded-md border border-gray-200 p-4 space-y-1.5">
+                    <div className="font-semibold text-gray-500">แหล่งทุนและงบประมาณ</div>
+                    <p className="font-semibold text-gray-900">
+                      {activeProject.funding_source_name || activeGrantMeta?.main || "-"}
+                    </p>
+                    <p className="text-base font-bold text-[#15803D] tabular-nums">
+                      {formatBudget(activeProject.budget)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-gray-200 p-4 space-y-1.5">
+                    <div className="font-semibold text-gray-500">ระยะเวลาโครงการ</div>
+                    <div className="flex items-center gap-1.5 text-gray-800">
+                      <Calendar className="h-3.5 w-3.5 text-gray-400" />
+                      <span>
+                        {activeProject.start_date || activeProject.end_date
+                          ? `${activeProject.start_date || "-"} ถึง ${activeProject.end_date || "-"}`
+                          : `ปีงบประมาณ ${inferFiscalYear(
+                              activeProject.fiscal_year,
+                              activeProject.project_code
+                            )}`}
+                      </span>
+                    </div>
+                    <p className="text-gray-500">
+                      ประเภททุน: {activeProject.funding_source_type === "EXTERNAL" ? "ทุนวิจัยภายนอก" : "ทุนวิจัยภายใน"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Researchers List */}
+                <div className="space-y-2">
+                  <h3 className="text-xs font-semibold text-gray-500">หัวหน้าโครงการและคณะผู้วิจัย</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {activeProject.researchers && activeProject.researchers.length > 0 ? (
+                      activeProject.researchers.map((r, idx) => (
+                        <div
+                          key={r.researcher_id || idx}
+                          className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs"
+                        >
+                          <div className="font-semibold text-gray-900">
+                            {r.prefix_title ? `${r.prefix_title} ` : ""}
+                            {r.full_name_th || r.full_name_en || "ไม่ระบุชื่อ"}
+                          </div>
+                          <div className="text-[11px] text-gray-500">
+                            {r.role || "ผู้วิจัย"}
+                            {r.department_name ? ` • ${r.department_name}` : ""}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-xs text-gray-400">ไม่พบข้อมูลผู้วิจัยในตารางเชื่อมโยง</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Full Details from Original Source Workbook (Excel) */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-gray-500 flex items-center gap-1.5">
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#15803D]" />
+                      <span>รายละเอียดครบถ้วนจากทะเบียนข้อมูลต้นทาง</span>
+                    </h3>
+                    {detailLoading && (
+                      <span className="text-[11px] text-gray-400">กำลังโหลดข้อมูลเพิ่มเติม...</span>
+                    )}
+                  </div>
+
+                  {rawEntries.length > 0 ? (
+                    <div className="overflow-hidden rounded-md border border-gray-200">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <tbody className="divide-y divide-gray-200">
+                          {rawEntries.map((entry, idx) => (
+                            <tr key={`${entry.key}-${idx}`} className="align-top">
+                              <th className="w-44 sm:w-56 bg-gray-50 px-3.5 py-2.5 font-medium text-gray-600 border-r border-gray-200">
+                                {entry.key}
+                              </th>
+                              <td className="px-3.5 py-2.5 text-gray-900 whitespace-pre-wrap break-words">
+                                {entry.value}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : !detailLoading ? (
+                    <p className="rounded-md border border-dashed border-gray-200 bg-gray-50 p-4 text-xs text-gray-500">
+                      ยังไม่มีข้อมูลเพิ่มเติมจากไฟล์ทะเบียนต้นทางสำหรับโครงการนี้
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-6 py-3 text-[11px] text-gray-500">
+                <span className="truncate">
+                  {activeProject.source_file
+                    ? `แหล่งข้อมูล: ${activeProject.source_file}${
+                        activeProject.source_sheet ? ` (Sheet: ${activeProject.source_sheet}` : ""
+                      }${activeProject.source_row_number ? `, แถวที่ ${activeProject.source_row_number})` : activeProject.source_sheet ? ")" : ""}`
+                    : `รหัสอ้างอิงในระบบ: #${activeProject.id}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveProject(null)}
+                  className="rounded-md border border-gray-300 bg-white px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                >
+                  ปิดหน้าต่าง
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

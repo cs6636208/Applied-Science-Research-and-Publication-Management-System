@@ -241,11 +241,11 @@ export default function HomePage() {
   const industryAchieved = industryPercent >= 100;
 
   return (
-    <main className="flex-1 bg-[#F8F9FA] text-gray-900">
+    <main className="flex-1 bg-transparent text-gray-900">
       {/* ===================================================================== */}
       {/* 1. INSTITUTIONAL HEADER BANNER WITH KMUTNB CAMPUS PHOTO               */}
       {/* ===================================================================== */}
-      <section className="relative overflow-hidden border-b border-gray-200 bg-gray-900">
+      <section className="relative overflow-hidden bg-gray-900 shadow-[inset_0_-24px_40px_-20px_rgba(0,0,0,0.45)]">
         {/* Background Campus Image with subtle blur & dimming scrim */}
         <img
           src="/kmutnb-campus-banner.jpg"
@@ -262,7 +262,7 @@ export default function HomePage() {
           }}
         />
 
-        <div className="relative z-10 mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16 text-center">
+        <div className="relative z-10 mx-auto max-w-4xl px-4 pt-12 pb-20 sm:px-6 lg:px-8 lg:pt-16 lg:pb-24 text-center">
           <div className="space-y-5">
             <div>
               <p className="text-xs sm:text-sm font-semibold tracking-wide text-amber-300">
@@ -291,7 +291,7 @@ export default function HomePage() {
                 </div>
                 <button
                   type="submit"
-                  className="bg-[#C2410C] px-6 py-3 text-sm font-medium text-white hover:bg-[#9A3412] transition-colors shrink-0"
+                  className="btn-primary px-6 py-3 text-sm font-medium shrink-0"
                 >
                   สืบค้น
                 </button>
@@ -317,17 +317,17 @@ export default function HomePage() {
       </section>
 
       {/* ===================================================================== */}
-      {/* 2. CENTERED SUMMARY METRICS BAR UNDER BANNER                          */}
+      {/* 2. FLOATING OVERLAPPING SUMMARY METRICS BAR UNDER BANNER              */}
       {/* ===================================================================== */}
-      <section className="border-b border-gray-200 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+      <section className="relative z-20 -mt-11 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-5xl">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Link
               href="/records"
-              className="group rounded-lg border border-gray-200 bg-white p-4 text-center hover:border-orange-300 hover:bg-orange-50/20 transition"
+              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-orange-300"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
-                <span className="h-2 w-2 rounded-full bg-[#EA580C]" />
+                <span className="h-2 w-2 rounded-full bg-[#EA580C] shadow-[0_0_0_3px_rgba(234,88,12,0.14)]" />
                 <span>ผลงานตีพิมพ์ทั้งหมด</span>
               </div>
               <div className="mt-2 font-heading text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums">
@@ -340,10 +340,10 @@ export default function HomePage() {
 
             <Link
               href="/projects"
-              className="group rounded-lg border border-gray-200 bg-white p-4 text-center hover:border-amber-300 hover:bg-amber-50/20 transition"
+              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-amber-300"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
-                <span className="h-2 w-2 rounded-full bg-[#D97706]" />
+                <span className="h-2 w-2 rounded-full bg-[#D97706] shadow-[0_0_0_3px_rgba(217,119,6,0.14)]" />
                 <span>โครงการทุนวิจัย</span>
               </div>
               <div className="mt-2 font-heading text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums">
@@ -356,10 +356,10 @@ export default function HomePage() {
 
             <Link
               href="/researchers"
-              className="group rounded-lg border border-gray-200 bg-white p-4 text-center hover:border-emerald-300 hover:bg-emerald-50/20 transition"
+              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-emerald-300"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
-                <span className="h-2 w-2 rounded-full bg-[#15803D]" />
+                <span className="h-2 w-2 rounded-full bg-[#15803D] shadow-[0_0_0_3px_rgba(21,128,61,0.14)]" />
                 <span>คณาจารย์และนักวิจัย</span>
               </div>
               <div className="mt-2 font-heading text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums">
@@ -372,10 +372,10 @@ export default function HomePage() {
 
             <Link
               href="/records"
-              className="group rounded-lg border border-gray-200 bg-white p-4 text-center hover:border-red-300 hover:bg-red-50/20 transition"
+              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-red-300"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
-                <span className="h-2 w-2 rounded-full bg-[#DC2626]" />
+                <span className="h-2 w-2 rounded-full bg-[#DC2626] shadow-[0_0_0_3px_rgba(220,38,38,0.14)]" />
                 <span>ผลงานระดับ Tier Q1</span>
               </div>
               <div className="mt-2 flex items-baseline justify-center gap-1.5">
@@ -428,7 +428,7 @@ export default function HomePage() {
         {/* =================================================================== */}
         <section
           id="kpi-section"
-          className="scroll-mt-24 rounded-lg border border-gray-200 bg-white"
+          className="surface-card scroll-mt-24 rounded-xl overflow-hidden"
         >
           <div className="flex flex-col gap-4 border-b border-gray-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -718,7 +718,7 @@ export default function HomePage() {
         {/* =================================================================== */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left: Structured Grant Classification */}
-          <section className="lg:col-span-7 rounded-lg border border-gray-200 bg-white">
+          <section className="surface-card lg:col-span-7 rounded-xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
               <div>
                 <h2 className="font-heading text-base font-bold text-gray-900">
@@ -794,7 +794,7 @@ export default function HomePage() {
           </section>
 
           {/* Right: Clean Operational Menu List */}
-          <section className="lg:col-span-5 rounded-lg border border-gray-200 bg-white">
+          <section className="surface-card lg:col-span-5 rounded-xl overflow-hidden">
             <div className="border-b border-gray-200 px-6 py-4">
               <h2 className="font-heading text-base font-bold text-gray-900">
                 งานปฏิบัติการส่วนงานวิจัย

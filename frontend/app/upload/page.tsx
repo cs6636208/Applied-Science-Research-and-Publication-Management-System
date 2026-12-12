@@ -112,7 +112,7 @@ export default function UploadPage() {
   };
 
   return (
-    <main className="flex-1 bg-[#F8F9FA] text-gray-900">
+    <main className="flex-1 bg-transparent text-gray-900">
       <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         {/* Clean Single-Level Page Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-gray-200 pb-5">
@@ -144,7 +144,7 @@ export default function UploadPage() {
 
         {/* Upload Zone */}
         {!result && (
-          <section className="rounded-lg border border-gray-200 bg-white p-6 sm:p-8 space-y-6">
+          <section className="surface-card rounded-xl p-6 sm:p-8 space-y-6">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -190,7 +190,7 @@ export default function UploadPage() {
                     <button
                       type="button"
                       onClick={() => inputRef.current?.click()}
-                      className="inline-flex items-center gap-2 rounded-md bg-[#C2410C] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#9A3412] transition"
+                      className="btn-primary inline-flex items-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium"
                     >
                       <FileSpreadsheet className="h-4 w-4" />
                       <span>เลือกไฟล์ Excel</span>

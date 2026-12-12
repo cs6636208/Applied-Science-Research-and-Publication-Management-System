@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 const NAV_ITEMS = [
-  { label: "ภาพรวมและตัวชี้วัด", href: "/" },
+  { label: "หน้าแรก", href: "/" },
+  { label: "แดชบอร์ดภาพรวม", href: "/dashboard" },
   { label: "ผลงานตีพิมพ์", href: "/records" },
   { label: "ทุนและโครงการวิจัย", href: "/projects" },
   { label: "คณาจารย์และนักวิจัย", href: "/researchers" },
@@ -18,7 +19,7 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white border-b border-gray-200">
+    <header className="sticky top-0 z-50 w-full bg-white/92 backdrop-blur-md border-b border-gray-200/90 shadow-[0_1px_3px_rgba(15,23,42,0.06),0_6px_16px_-6px_rgba(15,23,42,0.07)]">
       {/* Subtle 2px institutional top rule */}
       <div className="h-[3px] w-full bg-gradient-to-r from-[#EAB308] via-[#EA580C] to-[#B91C1C]" />
 

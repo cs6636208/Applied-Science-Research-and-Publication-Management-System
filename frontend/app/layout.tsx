@@ -25,7 +25,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#111827] font-sans selection:bg-orange-100 selection:text-orange-900">
+      <body className="min-h-screen flex flex-col bg-[#F2F4F7] text-[#111827] font-sans selection:bg-orange-100 selection:text-orange-900">
         <Navbar />
         <div className="flex-1 flex flex-col">{children}</div>
         <Footer />

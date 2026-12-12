@@ -1558,6 +1558,208 @@ def get_stats():
         logger.error(f"Error fetching stats: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
 
+@app.route("/api/dashboard/analytics", methods=["GET"])
+def get_dashboard_analytics():
+    """Comprehensive analytics endpoint powering the executive Dashboard charts."""
+    try:
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                # 1. Publications overview
+                cur.execute("""
+                    SELECT
+                        COUNT(*) AS total,
+                        COUNT(CASE WHEN publication_type ILIKE '%%proceeding%%' OR publication_type ILIKE '%%conference%%' OR publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding_count,
+                        COUNT(CASE WHEN publication_type NOT ILIKE '%%proceeding%%' AND publication_type NOT ILIKE '%%conference%%' AND publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(quartile, '')) = 'Q1' THEN 1 END) AS q1_count
+                    FROM publications;
+                """)
+                pub_ov = cur.fetchone()
+
+                # 2. Projects & budget overview
+                cur.execute("""
+                    SELECT
+                        COUNT(*) AS total,
+                        COUNT(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN 1 END) AS internal_count,
+                        COUNT(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN 1 END) AS external_count,
+                        COALESCE(SUM(p.budget), 0) AS total_budget,
+                        COALESCE(SUM(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN p.budget ELSE 0 END), 0) AS internal_budget,
+                        COALESCE(SUM(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN p.budget ELSE 0 END), 0) AS external_budget
+                    FROM research_projects p
+                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id;
+                """)
+                proj_ov = cur.fetchone()
+
+                # 3. Researchers, departments, journals, publishers
+                cur.execute("""
+                    SELECT
+                        COUNT(*) AS total,
+                        COUNT(CASE WHEN is_internal = TRUE THEN 1 END) AS internal_count,
+                        COUNT(CASE WHEN is_internal = FALSE THEN 1 END) AS external_count
+                    FROM researchers;
+                """)
+                res_ov = cur.fetchone()
+
+                cur.execute("SELECT COUNT(*) AS c FROM departments;")
+                dept_count = cur.fetchone()["c"]
+                cur.execute("SELECT COUNT(*) AS c FROM journals;")
+                journal_venue_count = cur.fetchone()["c"]
+                cur.execute("SELECT COUNT(*) AS c FROM publishers;")
+                publisher_count = cur.fetchone()["c"]
+
+                # 4. Publications by year (Journal vs Proceeding)
+                cur.execute("""
+                    SELECT
+                        EXTRACT(YEAR FROM published_date)::INT AS year_ce,
+                        COUNT(CASE WHEN publication_type ILIKE '%%proceeding%%' OR publication_type ILIKE '%%conference%%' OR publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding,
+                        COUNT(CASE WHEN publication_type NOT ILIKE '%%proceeding%%' AND publication_type NOT ILIKE '%%conference%%' AND publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal,
+                        COUNT(*) AS total
+                    FROM publications
+                    WHERE published_date IS NOT NULL
+                      AND EXTRACT(YEAR FROM published_date) BETWEEN 2018 AND 2030
+                    GROUP BY year_ce
+                    ORDER BY year_ce ASC;
+                """)
+                pubs_by_year = [
+                    {
+                        "year_ce": r["year_ce"],
+                        "year_be": r["year_ce"] + 543,
+                        "journal": r["journal"],
+                        "proceeding": r["proceeding"],
+                        "total": r["total"],
+                    }
+                    for r in cur.fetchall()
+                ]
+
+                # 5. Quartile distribution
+                cur.execute("""
+                    SELECT
+                        COALESCE(NULLIF(TRIM(quartile), ''), 'Unranked') AS quartile,
+                        COUNT(*) AS count
+                    FROM publications
+                    GROUP BY 1;
+                """)
+                q_map = {r["quartile"]: r["count"] for r in cur.fetchall()}
+                quartile_order = ["Q1", "Q2", "Q3", "Q4", "Unranked"]
+                quartile_distribution = [{"quartile": q, "count": q_map.get(q, 0)} for q in quartile_order]
+
+                # 6. Publications by department
+                cur.execute("""
+                    SELECT d.name AS department, COUNT(DISTINCT pd.publication_id) AS count
+                    FROM publication_departments pd
+                    JOIN departments d ON d.id = pd.department_id
+                    GROUP BY d.name
+                    ORDER BY count DESC, d.name ASC
+                    LIMIT 10;
+                """)
+                pubs_by_department = [dict(r) for r in cur.fetchall()]
+
+                # 7. Projects & budget by fiscal year (last 10 years)
+                cur.execute("""
+                    SELECT
+                        p.fiscal_year AS year_ce,
+                        COUNT(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN 1 END) AS internal_count,
+                        COUNT(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN 1 END) AS external_count,
+                        COUNT(*) AS total_count,
+                        COALESCE(SUM(p.budget), 0) AS total_budget
+                    FROM research_projects p
+                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+                    WHERE p.fiscal_year IS NOT NULL AND p.fiscal_year BETWEEN 2012 AND 2030
+                    GROUP BY p.fiscal_year
+                    ORDER BY p.fiscal_year DESC
+                    LIMIT 10;
+                """)
+                projs_by_year = [
+                    {
+                        "year_ce": r["year_ce"],
+                        "year_be": r["year_ce"] + 543,
+                        "internal_count": r["internal_count"],
+                        "external_count": r["external_count"],
+                        "total_count": r["total_count"],
+                        "total_budget": float(r["total_budget"] or 0),
+                    }
+                    for r in reversed(cur.fetchall())
+                ]
+
+                # 8. Project status breakdown (cleanly separating ปิดทุน vs ยังไม่ปิดทุน/ขยายเวลา vs ดำเนินการ)
+                cur.execute("""
+                    SELECT
+                        CASE
+                            WHEN status IS NULL OR TRIM(status) = '' THEN 'ไม่ระบุสถานะในเอกสาร'
+                            WHEN status ILIKE '%%ยังไม่ปิดทุน%%' OR status ILIKE '%%ขยายเวลา%%' THEN 'ยังไม่ปิดทุน / ขอขยายเวลา'
+                            WHEN status ILIKE '%%ปิดทุน%%' OR status ILIKE '%%ปิดโครงการ%%' OR status ILIKE '%%เสร็จสิ้น%%' THEN 'ปิดทุนแล้ว'
+                            ELSE 'อยู่ระหว่างดำเนินโครงการ'
+                        END AS status_group,
+                        COUNT(*) AS count
+                    FROM research_projects
+                    GROUP BY 1
+                    ORDER BY count DESC;
+                """)
+                project_status_breakdown = [dict(r) for r in cur.fetchall()]
+
+                # 9. Top SDGs
+                cur.execute("""
+                    SELECT g.sdg_code AS code, g.description_th, COUNT(ps.publication_id) AS count
+                    FROM sdg_goals g
+                    JOIN publication_sdgs ps ON g.id = ps.sdg_id
+                    GROUP BY g.id, g.sdg_code, g.description_th
+                    ORDER BY count DESC, g.id ASC
+                    LIMIT 8;
+                """)
+                top_sdgs = [dict(r) for r in cur.fetchall()]
+
+                # 10. Top internal faculty researchers
+                cur.execute("""
+                    SELECT
+                        r.id,
+                        TRIM(COALESCE(r.prefix_title, '') || ' ' || COALESCE(r.full_name_th, r.full_name_en, '')) AS name,
+                        COALESCE(d.name, 'คณะวิทยาศาสตร์ประยุกต์') AS department,
+                        COUNT(DISTINCT pa.publication_id) AS publication_count
+                    FROM researchers r
+                    JOIN publication_authors pa ON r.id = pa.researcher_id
+                    LEFT JOIN departments d ON d.id = r.department_id
+                    WHERE r.is_internal = TRUE
+                    GROUP BY r.id, r.prefix_title, r.full_name_th, r.full_name_en, d.name
+                    ORDER BY publication_count DESC
+                    LIMIT 8;
+                """)
+                top_researchers = [dict(r) for r in cur.fetchall()]
+
+                total_pubs = pub_ov["total"] or 0
+                q1_count = pub_ov["q1_count"] or 0
+                q1_rate = round((q1_count / total_pubs) * 100, 1) if total_pubs > 0 else 0
+
+                return jsonify({
+                    "overview": {
+                        "total_publications": total_pubs,
+                        "journal_count": pub_ov["journal_count"] or 0,
+                        "proceeding_count": pub_ov["proceeding_count"] or 0,
+                        "q1_count": q1_count,
+                        "q1_rate": q1_rate,
+                        "total_projects": proj_ov["total"] or 0,
+                        "internal_projects": proj_ov["internal_count"] or 0,
+                        "external_projects": proj_ov["external_count"] or 0,
+                        "total_budget": float(proj_ov["total_budget"] or 0),
+                        "internal_budget": float(proj_ov["internal_budget"] or 0),
+                        "external_budget": float(proj_ov["external_budget"] or 0),
+                        "total_researchers": res_ov["total"] or 0,
+                        "internal_researchers": res_ov["internal_count"] or 0,
+                        "external_researchers": res_ov["external_count"] or 0,
+                        "department_count": dept_count,
+                        "journal_venue_count": journal_venue_count,
+                        "publisher_count": publisher_count,
+                    },
+                    "publications_by_year": pubs_by_year,
+                    "quartile_distribution": quartile_distribution,
+                    "publications_by_department": pubs_by_department,
+                    "projects_by_year": projs_by_year,
+                    "project_status_breakdown": project_status_breakdown,
+                    "top_sdgs": top_sdgs,
+                    "top_researchers": top_researchers,
+                })
+    except Exception as e:
+        logger.error(f"Error fetching dashboard analytics: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
 
 # ============================================================================
 # FILE UPLOAD ENDPOINT (EXCEL RELATIONAL INGESTION)
@@ -1926,6 +2128,7 @@ def get_projects():
                                 SELECT json_agg(
                                     json_build_object(
                                         'researcher_id', r.id,
+                                        'prefix_title', r.prefix_title,
                                         'full_name_th', r.full_name_th,
                                         'role', pr.role
                                     )
@@ -1953,6 +2156,78 @@ def get_projects():
                 })
     except Exception as e:
         logger.error(f"Error fetching projects: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/projects/<int:project_id>", methods=["GET"])
+def get_project_by_id(project_id):
+    """Get full details for a single research project, including raw Excel provenance."""
+    try:
+        query = """
+            SELECT
+                p.id,
+                p.project_code,
+                p.title_th,
+                p.title_en,
+                p.project_type,
+                p.fiscal_year,
+                p.start_date,
+                p.end_date,
+                p.budget,
+                p.status,
+                p.created_at,
+                p.updated_at,
+                fs.name AS funding_source_name,
+                fs.source_type AS funding_source_type,
+                ir.sheet_name AS source_sheet,
+                ir.source_row AS source_row_number,
+                ir.raw_data AS source_raw_data,
+                ib.source_file AS source_file,
+                COALESCE(
+                    (
+                        SELECT json_agg(
+                            json_build_object(
+                                'researcher_id', r.id,
+                                'prefix_title', r.prefix_title,
+                                'full_name_th', r.full_name_th,
+                                'full_name_en', r.full_name_en,
+                                'academic_position', r.academic_position,
+                                'department_name', d.name,
+                                'role', pr.role
+                            )
+                        )
+                        FROM project_researchers pr
+                        JOIN researchers r ON pr.researcher_id = r.id
+                        LEFT JOIN departments d ON r.department_id = d.id
+                        WHERE pr.project_id = p.id
+                    ),
+                    '[]'::json
+                ) AS researchers
+            FROM research_projects p
+            LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+            LEFT JOIN import_rows ir ON p.source_row_id = ir.id
+            LEFT JOIN import_batches ib ON ir.batch_id = ib.id
+            WHERE p.id = %s;
+        """
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                cur.execute(query, (project_id,))
+                record = cur.fetchone()
+                if not record:
+                    return jsonify({"error": "Project not found"}), 404
+                result = dict(record)
+                if result.get("budget") is not None:
+                    result["budget"] = str(result["budget"])
+                if result.get("start_date") is not None:
+                    result["start_date"] = result["start_date"].isoformat()
+                if result.get("end_date") is not None:
+                    result["end_date"] = result["end_date"].isoformat()
+                if result.get("created_at") is not None:
+                    result["created_at"] = result["created_at"].isoformat()
+                if result.get("updated_at") is not None:
+                    result["updated_at"] = result["updated_at"].isoformat()
+                return jsonify(result)
+    except Exception as e:
+        logger.error(f"Error fetching project {project_id}: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
 
 

@@ -128,7 +128,7 @@ export default function ResearchersPage() {
   });
 
   return (
-    <main className="flex-1 bg-[#F8F9FA] text-gray-900">
+    <main className="flex-1 bg-transparent text-gray-900">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         {/* Clean Single-Level Page Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-gray-200 pb-5">
@@ -158,7 +158,7 @@ export default function ResearchersPage() {
         </div>
 
         {/* Search Input */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4">
+        <div className="surface-card rounded-xl p-4">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input
@@ -231,7 +231,7 @@ export default function ResearchersPage() {
                   key={res.id}
                   type="button"
                   onClick={() => setActiveResearcherId(res.id)}
-                  className="group flex flex-col justify-between rounded-lg border border-gray-200 bg-white p-5 text-left hover:border-orange-300 transition"
+                  className="surface-card-hover group flex flex-col justify-between rounded-xl p-5 text-left hover:border-orange-300"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">

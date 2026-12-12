@@ -249,6 +249,16 @@ CREATE_RESEARCH_DOMAIN_TABLES = [
         PRIMARY KEY (publication_id, department_id)
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS kpi_targets (
+        fiscal_year INTEGER PRIMARY KEY,
+        scopus_target INTEGER NOT NULL DEFAULT 290,
+        international_target INTEGER NOT NULL DEFAULT 80,
+        industry_target INTEGER NOT NULL DEFAULT 4,
+        notes TEXT,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    """,
 ]
 
 CREATE_DOMAIN_INDEXES = [
