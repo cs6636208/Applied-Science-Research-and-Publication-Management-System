@@ -11,6 +11,7 @@ frontend/.next/
 frontend/out/
 frontend/.env*
 
-# Local files
+# Local & tooling files
+.freebuff/
 *.log
 .DS_Store

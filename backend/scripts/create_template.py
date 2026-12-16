@@ -64,14 +64,11 @@ template_data = [
 
 def create_template():
     df = pd.DataFrame(template_data)
-    
-    # Save to backend
-    backend_path = os.path.join(os.path.dirname(__file__), "kmutnb_publication_template.xlsx")
-    df.to_excel(backend_path, index=False, sheet_name="Publication")
-    print(f"✓ Saved to: {backend_path}")
-    
+
     # Save to frontend public folder for direct browser download
-    frontend_public = os.path.join(os.path.dirname(__file__), "..", "frontend", "public")
+    frontend_public = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "public")
+    )
     if os.path.exists(frontend_public):
         pub_path = os.path.join(frontend_public, "kmutnb_publication_template.xlsx")
         df.to_excel(pub_path, index=False, sheet_name="Publication")
