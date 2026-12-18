@@ -7,11 +7,22 @@ import {
   BookOpen,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Database,
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FolderKanban,
+  Globe2,
+  GraduationCap,
   Loader2,
+  MapPin,
   Pencil,
   Plus,
   Search,
@@ -20,6 +31,8 @@ import {
   X,
 } from "lucide-react";
 import { apiUrl } from "@/lib/api";
+import { getCached, setCached } from "@/lib/dataCache";
+import { useRealtimeRefresh } from "../components/RealtimeProvider";
 
 type Author = {
   id: number;
@@ -27,6 +40,8 @@ type Author = {
   full_name_th: string;
   full_name_en: string;
   prefix_title: string;
+  academic_position?: string | null;
+  is_internal?: boolean;
   author_role: string;
   author_order: number;
   faculty_name?: string;
@@ -45,11 +60,28 @@ type SDG = {
   description_th: string;
 };
 
+type LinkedProjectSummary = {
+  id: number;
+  project_code?: string | null;
+  title_th?: string | null;
+  status?: string | null;
+  status_group?: "CLOSED" | "EXTENDED" | "ONGOING";
+  has_extension?: boolean;
+  extended_end_date_th?: string | null;
+  contract_start_date_th?: string | null;
+  contract_end_date_th?: string | null;
+  is_overdue?: boolean;
+  deadline_alert_text?: string | null;
+};
+
 type Publication = {
   id: number;
   title_th?: string | null;
   title_en: string;
   publication_type?: string | null;
+  related_project?: string | null;
+  is_student_graduation?: string | null;
+  database_source?: string | null;
   volume?: string | null;
   issue_number?: string | null;
   page_range?: string | null;
@@ -58,6 +90,8 @@ type Publication = {
   external_url?: string | null;
   quartile?: string | null;
   percentile?: number | null;
+  accepted_date?: string | null;
+  online_first_date?: string | null;
   published_date?: string | null;
   publication_year?: number | null;
   status?: string | null;
@@ -65,10 +99,91 @@ type Publication = {
   journal_name?: string | null;
   issn?: string | null;
   lead_researcher_name?: string | null;
+  has_external_coauthor?: boolean;
+  linked_project?: LinkedProjectSummary | null;
+  source_sheet?: string | null;
+  source_row_number?: number | null;
+  source_file?: string | null;
+  source_raw_data?: Record<string, unknown> | null;
+  excel_pub_subtype?: string | null;
+  conference_name?: string | null;
+  conference_location?: string | null;
+  conference_country?: string | null;
+  conference_level?: string | null;
+  conference_start_date?: string | null;
+  conference_end_date?: string | null;
+  team_roles?: string | null;
+  data_source_origin?: string | null;
+  excel_lead_author?: string | null;
   authors: Author[];
   sdgs: SDG[];
   departments?: PublicationDepartment[];
 };
+
+const PAGE_SIZE = 25;
+
+const PUB_EXCEL_PRIORITY_KEYS = [
+  "ชื่อบทความ (English)",
+  "ชื่อบทความ (ภาษาไทย)",
+  "ชื่อบทความประชุมวิชาการ (English)",
+  "ชื่อบทความประชุมวิชาการ (ภาษาไทย)",
+  "ประเภทบทความวารสาร",
+  "ประเภทบทความประชุมวิชาการ",
+  "วารสาร/หนังสือ ที่ตีพิมพ์",
+  "ชื่อการประชุม",
+  "สถานที่จัดการประชุม",
+  "ประเทศ",
+  "ระดับบทความ",
+  "วันที่เริ่มการประชุม (พ.ศ.)",
+  "วันที่สิ้นสุดการประชุม (พ.ศ.)",
+  "ISSN",
+  "Accepted Data",
+  "Online-First Date",
+  "Published Date",
+  "วันเดือนปี ที่ตีพิมพ์",
+  "ปีที่ (Volume)",
+  "Volume",
+  "ฉบับที่ (Number)",
+  "หน้าที่ตีพิมพ์",
+  "ฐานข้อมูลบทความ",
+  "Quartile",
+  "Percentile",
+  "รหัส DOI",
+  "Scopus ID",
+  "External URL",
+  "SDG",
+  "หัวหน้าทีม/เจ้าของผลงาน",
+  "ทีมนักวิจัย",
+  "ตำแหน่งในทีม",
+  "นักวิจัยภายใน",
+  "นักวิจัยภายนอก",
+  "คณะ/สำนัก/สถาบัน",
+  "คณะ/สถานที่ทำงาน",
+  "โครงการวิจัย/บริการวิชาการ ที่เกี่ยวข้อง",
+  "เป็นบทความวารสารที่นักวิจัยใช้จบการศึกษาเอง",
+  "เป็นบทความประชุมวิชาการที่นักวิจัยใช้จบการศึกษาเอง",
+  "เป็นบทความที่ตีพิมพ์ในวารสาร",
+  "บทความวารสารที่เกี่ยวช้อง",
+  "แหล่งที่มาของข้อมูล",
+  "Status",
+];
+
+function extractPubRawEntries(rawData?: Record<string, unknown> | null): { key: string; value: string }[] {
+  if (!rawData || typeof rawData !== "object") return [];
+  const skipMetaKeys = new Set(["ที่", "ผู้สร้างข้อมูลคนแรก", "ผู้แก้ไขข้อมูลล่าสุด"]);
+  const entries: { key: string; value: string; order: number }[] = [];
+  for (const [k, v] of Object.entries(rawData)) {
+    if (v === null || v === undefined || skipMetaKeys.has(k)) continue;
+    const text = String(v).trim();
+    if (!text || text.toLowerCase() === "nan" || text.toLowerCase() === "none" || text === "-") {
+      continue;
+    }
+    const idx = PUB_EXCEL_PRIORITY_KEYS.indexOf(k);
+    entries.push({ key: k, value: text, order: idx >= 0 ? idx : 1000 });
+  }
+  entries.sort((a, b) => a.order - b.order);
+  return entries.map(({ key, value }) => ({ key, value }));
+}
 
 function getQuartileBadge(q?: string | null) {
   switch (q?.toUpperCase()) {
@@ -85,6 +200,69 @@ function getQuartileBadge(q?: string | null) {
   }
 }
 
+function getPublicationTypeLabel(type?: string | null): string {
+  const t = (type || "").trim();
+  if (t === "Journal Article") return "บทความวารสาร";
+  if (t === "Conference Proceeding") return "ประชุมวิชาการ";
+  if (t === "Review") return "Review Article";
+  if (t === "Book Chapter") return "Book Chapter";
+  return t || "บทความวารสาร";
+}
+
+function formatThaiDate(iso?: string | null): string {
+  if (!iso) return "-";
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return iso;
+  const yearBe = parseInt(match[1], 10) + 543;
+  const monthIdx = parseInt(match[2], 10) - 1;
+  const day = parseInt(match[3], 10);
+  const months = [
+    "ม.ค.",
+    "ก.พ.",
+    "มี.ค.",
+    "เม.ย.",
+    "พ.ค.",
+    "มิ.ย.",
+    "ก.ค.",
+    "ส.ค.",
+    "ก.ย.",
+    "ต.ค.",
+    "พ.ย.",
+    "ธ.ค.",
+  ];
+  return `${day} ${months[monthIdx] || match[2]} ${yearBe}`;
+}
+
+function buildApaCitation(pub: Publication): string {
+  const authorNames = (pub.authors || [])
+    .map((a) => a.full_name_en || a.full_name_th)
+    .filter(Boolean);
+  const authorsPart =
+    authorNames.length > 0
+      ? authorNames.slice(0, 6).join(", ") + (authorNames.length > 6 ? ", et al." : "")
+      : pub.lead_researcher_name || "Unknown Author";
+  const yearPart = pub.publication_year ? `(${pub.publication_year})` : "(n.d.)";
+  const titlePart = pub.title_en || pub.title_th || "Untitled";
+  const journalPart = pub.journal_name || "";
+  const volIssue = [
+    pub.volume ? `${pub.volume}` : "",
+    pub.issue_number ? `(${pub.issue_number})` : "",
+  ]
+    .filter(Boolean)
+    .join("");
+  const pagesPart = pub.page_range ? `, ${pub.page_range}` : "";
+  const doiPart = pub.doi
+    ? ` https://doi.org/${pub.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")}`
+    : "";
+  return `${authorsPart} ${yearPart}. ${titlePart}. ${journalPart}${
+    volIssue ? `, ${volIssue}` : ""
+  }${pagesPart}.${doiPart}`.trim();
+}
+
+function buildDoiHref(doi: string): string {
+  return doi.startsWith("http") ? doi : `https://doi.org/${doi}`;
+}
+
 export default function RecordsPage() {
   const [publications, setPublications] = useState<Publication[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,11 +271,18 @@ export default function RecordsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedQuartile, setSelectedQuartile] = useState<string>("ALL");
   const [selectedPublicationType, setSelectedPublicationType] = useState<string>("ALL");
+  const [selectedDatabase, setSelectedDatabase] = useState<string>("ALL");
+  const [selectedCollab, setSelectedCollab] = useState<string>("ALL");
   const [selectedDepartment, setSelectedDepartment] = useState<string>("ALL");
   const [departments, setDepartments] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState<string>("ALL");
   const [selectedSdg, setSelectedSdg] = useState<string>("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+
   const [activeModalPub, setActiveModalPub] = useState<Publication | null>(null);
+  const [modalDetailLoading, setModalDetailLoading] = useState(false);
+  const [showExcelTable, setShowExcelTable] = useState(true);
+  const [copiedCitation, setCopiedCitation] = useState(false);
 
   const [isExporting, setIsExporting] = useState<string | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -131,42 +316,70 @@ export default function RecordsPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const q = params.get("search") || params.get("q");
+    const pubType = params.get("type") || params.get("publication_type");
+    const quartile = params.get("quartile");
+    const db = params.get("database_source") || params.get("db");
+    const dept = params.get("department");
+
     if (q) setSearchQuery(q);
+    if (pubType) setSelectedPublicationType(pubType);
+    if (quartile) setSelectedQuartile(quartile.toUpperCase());
+    if (db) setSelectedDatabase(db);
+    if (dept) setSelectedDepartment(dept);
     setInitialized(true);
   }, []);
 
-  const fetchPublications = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (searchQuery.trim()) params.append("q", searchQuery.trim());
-      if (selectedQuartile !== "ALL") params.append("quartile", selectedQuartile);
-      if (selectedPublicationType !== "ALL")
-        params.append("publication_type", selectedPublicationType);
-      if (selectedDepartment !== "ALL") params.append("department", selectedDepartment);
-      if (selectedYear !== "ALL") params.append("year", selectedYear);
-      if (selectedSdg !== "ALL") params.append("sdg", selectedSdg);
+  const fetchPublications = async (silent = false) => {
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.append("q", searchQuery.trim());
+    if (selectedQuartile !== "ALL") params.append("quartile", selectedQuartile);
+    if (selectedPublicationType !== "ALL")
+      params.append("publication_type", selectedPublicationType);
+    if (selectedDatabase !== "ALL") params.append("database_source", selectedDatabase);
+    if (selectedCollab !== "ALL") params.append("collab", selectedCollab);
+    if (selectedDepartment !== "ALL") params.append("department", selectedDepartment);
+    if (selectedYear !== "ALL") params.append("year", selectedYear);
+    if (selectedSdg !== "ALL") params.append("sdg", selectedSdg);
 
-      const res = await fetch(apiUrl(`/api/publications?${params.toString()}`));
+    const qs = params.toString();
+    const cacheKey = qs ? `publications:${qs}` : "publications:default";
+    const cached = getCached<Publication[]>(cacheKey);
+    if (cached) {
+      setPublications(cached);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
+
+    try {
+      const res = await fetch(apiUrl(`/api/publications?${qs}`));
       if (res.ok) {
         const data = await res.json();
-        setPublications(Array.isArray(data) ? data : []);
-      } else {
+        const list = Array.isArray(data) ? data : [];
+        setPublications(list);
+        setCached(cacheKey, list);
+      } else if (!silent && !cached) {
         setPublications([]);
       }
     } catch {
       console.warn("Backend API (/api/publications) is currently unreachable.");
-      setPublications([]);
+      if (!silent && !cached) setPublications([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     if (!initialized) return;
+    setCurrentPage(1);
+    // 0ms immediate fetch when switching tabs/dropdowns; tiny 60ms debounce only while typing
+    if (!searchQuery.trim()) {
+      fetchPublications();
+      return;
+    }
     const timer = setTimeout(() => {
       fetchPublications();
-    }, 220);
+    }, 60);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -174,19 +387,41 @@ export default function RecordsPage() {
     searchQuery,
     selectedQuartile,
     selectedPublicationType,
+    selectedDatabase,
+    selectedCollab,
     selectedDepartment,
     selectedYear,
     selectedSdg,
   ]);
 
-  useEffect(() => {
+  const fetchDepartments = () => {
+    const cached = getCached<{ name: string }[]>("departments");
+    if (cached) {
+      setDepartments(cached.map((item) => item.name));
+    }
     fetch(apiUrl("/api/departments"))
       .then((res) => (res.ok ? res.json() : []))
-      .then((data) =>
-        setDepartments(Array.isArray(data) ? data.map((item: { name: string }) => item.name) : [])
-      )
-      .catch(() => setDepartments([]));
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setCached("departments", data);
+          setDepartments(data.map((item: { name: string }) => item.name));
+        }
+      })
+      .catch(() => {
+        if (!cached) setDepartments([]);
+      });
+  };
+
+  useEffect(() => {
+    fetchDepartments();
   }, []);
+
+  useRealtimeRefresh(["publications", "researchers", "import", "database"], () => {
+    if (initialized) {
+      fetchPublications(true);
+    }
+    fetchDepartments();
+  });
 
   useEffect(() => {
     if (!feedbackToast) return;
@@ -201,6 +436,61 @@ export default function RecordsPage() {
     });
     return Array.from(years).sort((a, b) => b - a);
   }, [publications]);
+
+  const summaryStats = useMemo(() => {
+    let journalCount = 0;
+    let proceedingCount = 0;
+    let q1Count = 0;
+    let extCollabCount = 0;
+    for (const p of publications) {
+      if (p.publication_type === "Conference Proceeding") proceedingCount += 1;
+      else journalCount += 1;
+      if ((p.quartile || "").toUpperCase() === "Q1") q1Count += 1;
+      if (p.has_external_coauthor) extCollabCount += 1;
+    }
+    return {
+      total: publications.length,
+      journalCount,
+      proceedingCount,
+      q1Count,
+      extCollabCount,
+    };
+  }, [publications]);
+
+  const totalPages = Math.max(1, Math.ceil(publications.length / PAGE_SIZE));
+  const paginatedPublications = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return publications.slice(start, start + PAGE_SIZE);
+  }, [publications, currentPage]);
+
+  const openPublicationModal = async (pub: Publication) => {
+    setCopiedCitation(false);
+    setShowExcelTable(true);
+    setActiveModalPub(pub);
+    setModalDetailLoading(true);
+    try {
+      const res = await fetch(apiUrl(`/api/publications/${pub.id}`));
+      if (res.ok) {
+        const fullData: Publication = await res.json();
+        setActiveModalPub(fullData);
+      }
+    } catch {
+      console.warn("Unable to load extended publication details.");
+    } finally {
+      setModalDetailLoading(false);
+    }
+  };
+
+  const handleCopyCitation = async (pub: Publication) => {
+    const citation = buildApaCitation(pub);
+    try {
+      await navigator.clipboard.writeText(citation);
+      setCopiedCitation(true);
+      setTimeout(() => setCopiedCitation(false), 2000);
+    } catch {
+      setFeedbackToast({ type: "error", message: "ไม่สามารถคัดลอกข้อความอ้างอิงอัตโนมัติได้" });
+    }
+  };
 
   const handleExport = (format: "xlsx" | "csv") => {
     setIsExporting(format);
@@ -381,9 +671,24 @@ export default function RecordsPage() {
     searchQuery.trim() !== "" ||
     selectedQuartile !== "ALL" ||
     selectedPublicationType !== "ALL" ||
+    selectedDatabase !== "ALL" ||
+    selectedCollab !== "ALL" ||
     selectedDepartment !== "ALL" ||
     selectedYear !== "ALL" ||
     selectedSdg !== "ALL";
+
+  const activeInternalAuthors = useMemo(
+    () => (activeModalPub?.authors || []).filter((a) => a.is_internal !== false),
+    [activeModalPub]
+  );
+  const activeExternalAuthors = useMemo(
+    () => (activeModalPub?.authors || []).filter((a) => a.is_internal === false),
+    [activeModalPub]
+  );
+  const activeExcelEntries = useMemo(
+    () => extractPubRawEntries(activeModalPub?.source_raw_data),
+    [activeModalPub]
+  );
 
   return (
     <main className="flex-1 bg-transparent text-gray-900">
@@ -413,8 +718,8 @@ export default function RecordsPage() {
           </div>
         )}
 
-        {/* Single-Level Clean Page Header */}
-        <div className="flex flex-col gap-4 border-b border-gray-200 pb-5 md:flex-row md:items-end md:justify-between">
+        {/* Soft Institutional Page Header Banner */}
+        <div className="page-header-institutional rounded-2xl p-5 sm:p-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
               <Link href="/" className="hover:text-[#C2410C]">
@@ -423,12 +728,14 @@ export default function RecordsPage() {
               <span>/</span>
               <span className="text-gray-800 font-medium">ผลงานตีพิมพ์</span>
             </nav>
-            <h1 className="font-heading text-2xl font-bold text-gray-900">
-              ทะเบียนผลงานตีพิมพ์และบทความวิชาการ
-            </h1>
-            <p className="mt-1 text-sm text-gray-500">
-              สืบค้น คัดกรอง จัดการ และส่งออกรายงานบทความวารสารและประชุมวิชาการ คณะวิทยาศาสตร์ประยุกต์
-            </p>
+            <div className="section-accent-bar">
+              <h1 className="font-heading text-2xl font-bold text-gray-900">
+                ทะเบียนผลงานตีพิมพ์และบทความวิชาการ
+              </h1>
+              <p className="mt-1 text-sm text-gray-500">
+                สืบค้นบทความวารสารและประชุมวิชาการ ตรวจสอบระดับ Quartile ฐานข้อมูลดัชนี คณะผู้วิจัย และเปิดลิงก์บทความต้นฉบับ (DOI) ได้โดยตรง
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -472,13 +779,55 @@ export default function RecordsPage() {
           </div>
         </div>
 
+        {/* Live Summary Strip */}
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="surface-card rounded-xl p-4">
+            <div className="text-[11px] font-medium text-gray-500">ผลงานตามเงื่อนไข</div>
+            <div className="mt-1 font-heading text-2xl font-bold text-gray-900 tabular-nums">
+              {loading ? "—" : summaryStats.total.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">
+              วารสาร {summaryStats.journalCount.toLocaleString()} • ประชุมวิชาการ{" "}
+              {summaryStats.proceedingCount.toLocaleString()}
+            </div>
+          </div>
+
+          <div className="surface-card rounded-xl p-4">
+            <div className="text-[11px] font-medium text-gray-500">บทความระดับ Tier Q1</div>
+            <div className="mt-1 font-heading text-2xl font-bold text-emerald-700 tabular-nums">
+              {loading ? "—" : summaryStats.q1Count.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">
+              {summaryStats.total > 0
+                ? `คิดเป็น ${Math.round((summaryStats.q1Count / summaryStats.total) * 100)}% ของผลลัพธ์`
+                : "ควอไทล์ที่ 1"}
+            </div>
+          </div>
+
+          <div className="surface-card rounded-xl p-4">
+            <div className="text-[11px] font-medium text-gray-500">ร่วมมือผู้วิจัยภายนอก/ต่างชาติ</div>
+            <div className="mt-1 font-heading text-2xl font-bold text-[#C2410C] tabular-nums">
+              {loading ? "—" : summaryStats.extCollabCount.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">มีผู้แต่งร่วมภายนอก มจพ.</div>
+          </div>
+
+          <div className="surface-card rounded-xl p-4">
+            <div className="text-[11px] font-medium text-gray-500">บทความประชุมวิชาการ</div>
+            <div className="mt-1 font-heading text-2xl font-bold text-amber-700 tabular-nums">
+              {loading ? "—" : summaryStats.proceedingCount.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">Conference Paper / Proceeding</div>
+          </div>
+        </section>
+
         {/* Search & Filter Panel */}
         <section className="surface-card rounded-xl p-5 space-y-4">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input
               type="text"
-              placeholder="ค้นหาตามชื่อบทความ ชื่ออาจารย์ผู้วิจัย ชื่อวารสาร หรือรหัส DOI..."
+              placeholder="ค้นหาชื่อบทความ ชื่ออาจารย์ผู้วิจัย ชื่อวารสาร รหัส DOI, Scopus EID หรือโครงการวิจัยที่เกี่ยวข้อง..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-[#C2410C] focus:outline-none"
@@ -504,14 +853,36 @@ export default function RecordsPage() {
                 <option value="ALL">ประเภท: ทั้งหมด</option>
                 <option value="Journal Article">บทความวารสาร</option>
                 <option value="Conference Proceeding">บทความประชุมวิชาการ</option>
+                <option value="Review">Review Article</option>
+              </select>
+
+              <select
+                value={selectedDatabase}
+                onChange={(e) => setSelectedDatabase(e.target.value)}
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+              >
+                <option value="ALL">ฐานข้อมูล: ทั้งหมด</option>
+                <option value="Scopus">Scopus</option>
+                <option value="Web of Science">Web of Science</option>
+                <option value="TCI">TCI</option>
+              </select>
+
+              <select
+                value={selectedCollab}
+                onChange={(e) => setSelectedCollab(e.target.value)}
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+              >
+                <option value="ALL">ลักษณะผลงาน: ทั้งหมด</option>
+                <option value="EXTERNAL_COAUTHOR">ร่วมมือภายนอก/ต่างชาติ</option>
+                <option value="GRADUATION">ใช้ประกอบการสำเร็จการศึกษา</option>
               </select>
 
               <select
                 value={selectedDepartment}
                 onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="max-w-[280px] truncate rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
               >
-                <option value="ALL">ภาควิชา: ทั้งหมด</option>
+                <option value="ALL">หน่วยงาน / ภาควิชา: ทั้งหมด</option>
                 {departments.map((department) => (
                   <option key={department} value={department}>
                     {department}
@@ -527,7 +898,7 @@ export default function RecordsPage() {
                 <option value="ALL">ปีที่ตีพิมพ์: ทั้งหมด</option>
                 {availableYears.map((yr) => (
                   <option key={yr} value={yr}>
-                    ปี {yr}
+                    ปี {yr} (พ.ศ. {yr + 543})
                   </option>
                 ))}
               </select>
@@ -569,14 +940,19 @@ export default function RecordsPage() {
           </div>
         </section>
 
-        {/* Result Count Bar */}
-        <div className="flex items-center justify-between text-xs text-gray-500">
+        {/* Result Count & Page Info Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <span>
-            พบผลงานทั้งหมด{" "}
+            แสดง{" "}
+            <strong className="text-gray-900 tabular-nums">
+              {publications.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1}–
+              {Math.min(currentPage * PAGE_SIZE, publications.length)}
+            </strong>{" "}
+            จากทั้งหมด{" "}
             <strong className="text-gray-900 tabular-nums">
               {publications.length.toLocaleString()}
             </strong>{" "}
-            รายการ
+            รายการ (หน้า {currentPage} / {totalPages})
           </span>
           {hasFilters && (
             <button
@@ -585,6 +961,8 @@ export default function RecordsPage() {
                 setSearchQuery("");
                 setSelectedQuartile("ALL");
                 setSelectedPublicationType("ALL");
+                setSelectedDatabase("ALL");
+                setSelectedCollab("ALL");
                 setSelectedDepartment("ALL");
                 setSelectedYear("ALL");
                 setSelectedSdg("ALL");
@@ -596,18 +974,18 @@ export default function RecordsPage() {
           )}
         </div>
 
-        {/* Publications List */}
+        {/* Publications List — Researcher-First Priority */}
         {loading ? (
           <div className="space-y-3">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-32 rounded-lg border border-gray-200 bg-white animate-pulse"
+                className="h-36 rounded-xl border border-gray-200 bg-white animate-pulse"
               />
             ))}
           </div>
         ) : publications.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-gray-300 bg-white py-16 text-center">
+          <div className="rounded-xl border border-dashed border-gray-300 bg-white py-16 text-center">
             <BookOpen className="mx-auto h-10 w-10 text-gray-300" />
             <h2 className="mt-3 font-heading text-sm font-semibold text-gray-900">
               ไม่พบผลงานตีพิมพ์ตามเงื่อนไขที่เลือก
@@ -626,37 +1004,71 @@ export default function RecordsPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {publications.map((pub) => {
-              const authorsText = pub.authors
-                ? pub.authors.map((a) => a.full_name_th || a.full_name_en).join(", ")
-                : "";
+            {paginatedPublications.map((pub) => {
+              const internalAuthors = (pub.authors || []).filter((a) => a.is_internal !== false);
+              const externalAuthors = (pub.authors || []).filter((a) => a.is_internal === false);
+              const internalNames = internalAuthors
+                .map((a) => `${a.prefix_title ? `${a.prefix_title} ` : ""}${a.full_name_th || a.full_name_en}`)
+                .filter(Boolean);
+
               return (
                 <article
                   key={pub.id}
-                  className="surface-card-hover rounded-xl p-5 hover:border-orange-200"
+                  onClick={() => openPublicationModal(pub)}
+                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-orange-300"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      {/* Row 1: Priority Badges (Quartile, Type, Index DB, Year, Department, Collab) */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span
                           className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${getQuartileBadge(
                             pub.quartile
                           )}`}
                         >
                           {pub.quartile || "Unranked"}
+                          {pub.percentile ? ` • ${pub.percentile}%` : ""}
                         </span>
 
-                        {pub.percentile && (
-                          <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] text-gray-700">
-                            Percentile {pub.percentile}%
+                        <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
+                          {getPublicationTypeLabel(pub.publication_type)}
+                          {pub.excel_pub_subtype &&
+                          pub.excel_pub_subtype !== "Article" &&
+                          pub.excel_pub_subtype !== "Conference Paper"
+                            ? ` • ${pub.excel_pub_subtype}`
+                            : pub.excel_pub_subtype === "Book Chapter"
+                              ? " • Book Chapter"
+                              : ""}
+                        </span>
+
+                        {pub.conference_level && (
+                          <span className="rounded border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-800">
+                            {pub.conference_level}
                           </span>
                         )}
 
-                        <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
-                          {pub.publication_type || "Journal Article"}
-                        </span>
+                        {pub.database_source && (
+                          <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                            <Database className="h-3 w-3 text-amber-600" />
+                            <span>{pub.database_source}</span>
+                          </span>
+                        )}
 
-                        {pub.departments?.map((department) => (
+                        {pub.has_external_coauthor && (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                            <Globe2 className="h-3 w-3 text-[#15803D]" />
+                            <span>ร่วมมือภายนอก</span>
+                          </span>
+                        )}
+
+                        {pub.is_student_graduation?.trim().toUpperCase() === "Y" && (
+                          <span className="inline-flex items-center gap-1 rounded border border-orange-200 bg-orange-50/70 px-2 py-0.5 text-[11px] font-medium text-[#C2410C]">
+                            <GraduationCap className="h-3 w-3" />
+                            <span>สำเร็จการศึกษา</span>
+                          </span>
+                        )}
+
+                        {pub.departments?.slice(0, 2).map((department) => (
                           <span
                             key={department.name}
                             className={`rounded border px-2 py-0.5 text-[11px] ${
@@ -670,44 +1082,90 @@ export default function RecordsPage() {
                         ))}
 
                         {pub.publication_year && (
-                          <span className="inline-flex items-center gap-1 text-gray-500">
-                            <Calendar className="h-3.5 w-3.5" />
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 ml-auto sm:ml-0">
+                            <Calendar className="h-3 w-3" />
                             <span>{pub.publication_year}</span>
                           </span>
                         )}
                       </div>
 
-                      <h2
-                        onClick={() => setActiveModalPub(pub)}
-                        className="cursor-pointer font-heading text-base font-semibold text-gray-900 hover:text-[#C2410C] transition line-clamp-2"
-                      >
-                        {pub.title_en || pub.title_th}
-                      </h2>
-
-                      {pub.title_th && pub.title_th !== pub.title_en && (
-                        <p className="text-xs text-gray-500 line-clamp-1">{pub.title_th}</p>
-                      )}
-
-                      <div className="flex items-center gap-2 text-xs text-gray-700">
-                        <Users className="h-3.5 w-3.5 text-gray-400 shrink-0" />
-                        <span className="line-clamp-1">
-                          {authorsText || pub.lead_researcher_name || "ไม่ระบุผู้แต่ง"}
-                        </span>
+                      {/* Row 2: Title */}
+                      <div>
+                        <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#C2410C] transition leading-snug line-clamp-2">
+                          {pub.title_en || pub.title_th}
+                        </h2>
+                        {pub.title_th && pub.title_th !== pub.title_en && (
+                          <p className="mt-0.5 text-xs text-gray-500 line-clamp-1">{pub.title_th}</p>
+                        )}
                       </div>
 
-                      {pub.journal_name && (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
-                          <Building2 className="h-3.5 w-3.5 text-gray-400 shrink-0" />
-                          <span className="font-medium text-gray-700">{pub.journal_name}</span>
-                          {pub.volume && <span>Vol. {pub.volume}</span>}
-                          {pub.issue_number && <span>No. {pub.issue_number}</span>}
-                          {pub.page_range && <span>pp. {pub.page_range}</span>}
+                      {/* Row 3: Faculty Authors Highlighted + External Co-authors */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
+                        <Users className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                        <span className="font-medium text-gray-900 line-clamp-1">
+                          {internalNames.length > 0
+                            ? internalNames.join(", ")
+                            : pub.lead_researcher_name ||
+                              (pub.authors || []).map((a) => a.full_name_en || a.full_name_th).join(", ") ||
+                              "ไม่ระบุผู้แต่ง"}
+                        </span>
+                        {externalAuthors.length > 0 && (
+                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600 shrink-0">
+                            + ผู้ร่วมวิจัยภายนอก {externalAuthors.length} คน
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Row 4: Journal / Conference Venue + Excel Column Highlights */}
+                      {(pub.journal_name || pub.conference_name) && (
+                        <div className="space-y-1">
+                          {pub.journal_name && (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
+                              <Building2 className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                              <span className="font-medium text-gray-800">{pub.journal_name}</span>
+                              {pub.issn && <span className="text-[11px]">ISSN: {pub.issn}</span>}
+                              {pub.volume && <span>• Vol. {pub.volume}</span>}
+                              {pub.issue_number && <span>No. {pub.issue_number}</span>}
+                              {pub.page_range && <span>pp. {pub.page_range}</span>}
+                              {pub.published_date && (
+                                <span className="text-[11px] text-gray-400">
+                                  • ตีพิมพ์ {formatThaiDate(pub.published_date)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {(pub.conference_name || pub.conference_location || pub.team_roles) && (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+                              {pub.conference_name && (
+                                <span className="inline-flex items-center gap-1 max-w-xl truncate">
+                                  <Globe2 className="h-3 w-3 text-gray-400 shrink-0" />
+                                  <span className="truncate">งานประชุม: {pub.conference_name}</span>
+                                </span>
+                              )}
+                              {(pub.conference_location || pub.conference_country) && (
+                                <span className="inline-flex items-center gap-1 text-gray-500">
+                                  <MapPin className="h-3 w-3 text-gray-400 shrink-0" />
+                                  <span>
+                                    {[pub.conference_location, pub.conference_country]
+                                      .filter(Boolean)
+                                      .join(", ")}
+                                  </span>
+                                </span>
+                              )}
+                              {pub.data_source_origin && (
+                                <span className="text-gray-400">
+                                  • แหล่งข้อมูล: {pub.data_source_origin}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
 
-                      {pub.sdgs && pub.sdgs.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {pub.sdgs.map((sdg) => (
+                      {/* Row 5: SDGs & Related Project */}
+                      {((pub.sdgs && pub.sdgs.length > 0) || pub.related_project) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {pub.sdgs?.map((sdg) => (
                             <span
                               key={sdg.code}
                               className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800"
@@ -715,18 +1173,28 @@ export default function RecordsPage() {
                               {sdg.code}
                             </span>
                           ))}
+                          {pub.related_project && (
+                            <span className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600 max-w-md truncate">
+                              <FolderKanban className="h-3 w-3 text-[#C2410C] shrink-0" />
+                              <span className="truncate">โครงการ: {pub.related_project}</span>
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-gray-100 pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
+                    {/* Right Column: Direct Links + Actions */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0"
+                    >
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setActiveModalPub(pub)}
-                          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                          onClick={() => openPublicationModal(pub)}
+                          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-[#C2410C] hover:text-[#C2410C] transition"
                         >
-                          รายละเอียด
+                          ดูรายละเอียด
                         </button>
                         <button
                           type="button"
@@ -751,17 +1219,30 @@ export default function RecordsPage() {
                         </button>
                       </div>
 
-                      {pub.doi && (
-                        <a
-                          href={pub.doi.startsWith("http") ? pub.doi : `https://doi.org/${pub.doi}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] hover:underline"
-                        >
-                          <span>DOI</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {pub.doi && (
+                          <a
+                            href={buildDoiHref(pub.doi)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded border border-orange-200 bg-orange-50/70 px-2 py-0.5 text-[11px] font-semibold text-[#C2410C] hover:bg-orange-100"
+                          >
+                            <span>เปิด DOI</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                        {pub.external_url && (
+                          <a
+                            href={pub.external_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-700 hover:border-gray-400 hover:text-gray-900"
+                          >
+                            <span>ต้นฉบับ</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -770,90 +1251,345 @@ export default function RecordsPage() {
           </div>
         )}
 
-        {/* Publication Detail Modal */}
+        {/* Pagination */}
+        {!loading && totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-gray-200 pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              disabled={currentPage === 1}
+              className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>ก่อนหน้า</span>
+            </button>
+
+            <span className="text-xs text-gray-600 tabular-nums">
+              หน้า <strong>{currentPage}</strong> จาก {totalPages}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentPage((p) => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              disabled={currentPage === totalPages}
+              className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+            >
+              <span>ถัดไป</span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* PUBLICATION DETAIL MODAL (Researcher-First Information Hierarchy) */}
+        {/* ================================================================= */}
         {activeModalPub && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
-            <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-xl">
+          <div
+            onClick={() => setActiveModalPub(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/55 p-4 backdrop-blur-[1px]"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl"
+            >
+              {/* Modal Header */}
               <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span
                       className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${getQuartileBadge(
                         activeModalPub.quartile
                       )}`}
                     >
                       {activeModalPub.quartile || "Unranked"}
+                      {activeModalPub.percentile ? ` • Percentile ${activeModalPub.percentile}%` : ""}
                     </span>
+                    <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
+                      {getPublicationTypeLabel(activeModalPub.publication_type)}
+                    </span>
+                    {activeModalPub.database_source && (
+                      <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                        {activeModalPub.database_source}
+                      </span>
+                    )}
                     {activeModalPub.publication_year && (
                       <span className="text-xs text-gray-500">
-                        ปี {activeModalPub.publication_year}
+                        ปี {activeModalPub.publication_year} (พ.ศ.{" "}
+                        {activeModalPub.publication_year + 543})
                       </span>
                     )}
                   </div>
-                  <h2 className="font-heading text-lg font-bold text-gray-900 leading-snug pt-1">
+                  <h2 className="font-heading text-lg font-bold text-gray-900 leading-snug">
                     {activeModalPub.title_en || activeModalPub.title_th}
                   </h2>
-                  {activeModalPub.title_th && activeModalPub.title_th !== activeModalPub.title_en && (
-                    <p className="text-xs text-gray-500">{activeModalPub.title_th}</p>
-                  )}
+                  {activeModalPub.title_th &&
+                    activeModalPub.title_th !== activeModalPub.title_en && (
+                      <p className="text-xs text-gray-500">{activeModalPub.title_th}</p>
+                    )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveModalPub(null)}
-                  className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                  className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 shrink-0"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <div className="p-6 space-y-5">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
-                  <div className="rounded-md border border-gray-200 bg-gray-50 p-4 space-y-1">
+              {/* Modal Body */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+                {/* 1. Direct Access Actions (DOI / External Source / Copy APA Citation) */}
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-orange-200/80 bg-orange-50/40 p-3.5">
+                  {activeModalPub.doi && (
+                    <a
+                      href={buildDoiHref(activeModalPub.doi)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium"
+                    >
+                      <span>เปิดบทความผ่าน DOI</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  {activeModalPub.external_url && (
+                    <a
+                      href={activeModalPub.external_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-800 hover:border-[#C2410C] hover:text-[#C2410C] transition"
+                    >
+                      <span>เปิดหน้าบทความต้นฉบับ</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCitation(activeModalPub)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition"
+                  >
+                    {copiedCitation ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                        <span className="text-[#15803D] font-semibold">คัดลอกการอ้างอิงแล้ว</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-gray-500" />
+                        <span>คัดลอกการอ้างอิง (APA)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* 2. Core Bibliographic & Timeline Grid */}
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-1.5">
                     <span className="font-semibold text-gray-500">วารสาร / แหล่งตีพิมพ์</span>
-                    <p className="font-semibold text-gray-900">
+                    <p className="text-sm font-bold text-gray-900">
                       {activeModalPub.journal_name || "-"}
                     </p>
-                    {activeModalPub.issn && (
-                      <p className="text-gray-500">ISSN: {activeModalPub.issn}</p>
-                    )}
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
+                      <span>ISSN: {activeModalPub.issn || "-"}</span>
+                      <span>
+                        Vol. {activeModalPub.volume || "-"} / No.{" "}
+                        {activeModalPub.issue_number || "-"} / pp.{" "}
+                        {activeModalPub.page_range || "-"}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="rounded-md border border-gray-200 bg-gray-50 p-4 space-y-1">
-                    <span className="font-semibold text-gray-500">ฉบับและเลขหน้า</span>
-                    <p className="text-gray-800">
-                      Volume: {activeModalPub.volume || "-"} | Issue:{" "}
-                      {activeModalPub.issue_number || "-"}
-                    </p>
-                    <p className="text-gray-500">Pages: {activeModalPub.page_range || "-"}</p>
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-1.5">
+                    <span className="font-semibold text-gray-500">ไทม์ไลน์การตีพิมพ์</span>
+                    <div className="space-y-1 text-[11px] text-gray-700">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">วันตีพิมพ์ (Published):</span>
+                        <span className="font-semibold text-gray-900">
+                          {formatThaiDate(activeModalPub.published_date)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">ออนไลน์ก่อนพิมพ์ (Online-First):</span>
+                        <span>{formatThaiDate(activeModalPub.online_first_date)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">วันตอบรับ (Accepted):</span>
+                        <span>{formatThaiDate(activeModalPub.accepted_date)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-1.5">
+                    <span className="font-semibold text-gray-500">รหัสอ้างอิงและฐานข้อมูลดัชนี</span>
+                    <div className="space-y-1 text-[11px] text-gray-700">
+                      <div>
+                        <span className="text-gray-500">ฐานข้อมูล: </span>
+                        <span className="font-semibold text-gray-900">
+                          {activeModalPub.database_source || "-"}
+                        </span>
+                      </div>
+                      <div className="break-all">
+                        <span className="text-gray-500">DOI: </span>
+                        <span className="font-mono text-gray-900">{activeModalPub.doi || "-"}</span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">Scopus EID: </span>
+                        <span className="font-mono text-gray-900">
+                          {activeModalPub.scopus_id || "-"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-1.5">
+                    <span className="font-semibold text-gray-500">บริบทและเกณฑ์คุณภาพ</span>
+                    <div className="space-y-1 text-[11px] text-gray-700">
+                      <div>
+                        <span className="text-gray-500">ระดับคุณภาพ: </span>
+                        <span className="font-semibold text-gray-900">
+                          {activeModalPub.quartile || "Unranked"}
+                          {activeModalPub.percentile
+                            ? ` (Percentile ${activeModalPub.percentile}%)`
+                            : ""}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">ใช้ประกอบการสำเร็จการศึกษา: </span>
+                        <span className="font-semibold text-gray-900">
+                          {activeModalPub.is_student_graduation?.trim().toUpperCase() === "Y"
+                            ? "ใช่ (นักวิจัย/นักศึกษาใช้สำเร็จการศึกษา)"
+                            : "ไม่ใช่"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">ความร่วมมือภายนอก: </span>
+                        <span className="font-semibold text-gray-900">
+                          {activeModalPub.has_external_coauthor
+                            ? `มีผู้ร่วมวิจัยภายนอก ${activeExternalAuthors.length} คน`
+                            : "นักวิจัยภายใน มจพ."}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <h3 className="text-xs font-semibold text-gray-500">คณะผู้วิจัยและผู้แต่ง</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {activeModalPub.authors && activeModalPub.authors.length > 0 ? (
-                      activeModalPub.authors.map((auth, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-md border border-gray-200 bg-white px-3 py-2 text-xs"
-                        >
-                          <div className="font-semibold text-gray-900">
-                            {auth.prefix_title} {auth.full_name_th || auth.full_name_en}
-                          </div>
-                          <div className="text-[11px] text-gray-500">
-                            {auth.author_role || `ลำดับที่ ${auth.author_order}`}
-                          </div>
+                {/* 3. Related Project (if linked — includes Grant Extension / Overdue Alert) */}
+                {activeModalPub.related_project && (
+                  <div
+                    className={`rounded-lg border p-3.5 space-y-2 ${
+                      activeModalPub.linked_project?.is_overdue
+                        ? "border-red-300 bg-red-50/70"
+                        : "border-amber-200 bg-amber-50/50"
+                    }`}
+                  >
+                    {activeModalPub.linked_project?.deadline_alert_text && (
+                      <p className="text-xs font-bold text-[#991B1B]">
+                        {activeModalPub.linked_project.deadline_alert_text}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="text-[11px] font-semibold text-amber-900">
+                          โครงการวิจัย / บริการวิชาการที่เกี่ยวข้อง
+                          {activeModalPub.linked_project?.project_code
+                            ? ` (${activeModalPub.linked_project.project_code})`
+                            : ""}
                         </div>
-                      ))
-                    ) : (
-                      <span className="text-xs text-gray-400">ไม่พบรายชื่อผู้แต่ง</span>
-                    )}
+                        <p className="text-xs font-medium text-gray-900">
+                          {activeModalPub.related_project}
+                        </p>
+                        {activeModalPub.linked_project && (
+                          <p className="text-[11px] text-gray-600">
+                            สถานะโครงการ:{" "}
+                            <strong>
+                              {activeModalPub.linked_project.status_group === "CLOSED"
+                                ? "ปิดทุนแล้ว"
+                                : activeModalPub.linked_project.has_extension
+                                  ? `ขยายเวลาถึง ${activeModalPub.linked_project.extended_end_date_th || "-"}`
+                                  : activeModalPub.linked_project.status || "อยู่ระหว่างดำเนินการ"}
+                            </strong>
+                            {activeModalPub.linked_project.contract_start_date_th &&
+                            activeModalPub.linked_project.contract_end_date_th
+                              ? ` • สัญญา ${activeModalPub.linked_project.contract_start_date_th} – ${activeModalPub.linked_project.contract_end_date_th}`
+                              : ""}
+                          </p>
+                        )}
+                      </div>
+                      <Link
+                        href={`/projects?q=${encodeURIComponent(
+                          activeModalPub.linked_project?.project_code ||
+                            activeModalPub.related_project.slice(0, 40)
+                        )}`}
+                        className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-50 shrink-0"
+                      >
+                        <span>ดูในทะเบียนทุน</span>
+                        <ChevronRight className="h-3 w-3" />
+                      </Link>
+                    </div>
                   </div>
+                )}
+
+                {/* 4. Authors: Split Internal KMUTNB vs External Collaborators */}
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-gray-600">
+                      นักวิจัยภายในคณะวิทยาศาสตร์ประยุกต์ / มจพ. ({activeInternalAuthors.length} คน)
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {activeInternalAuthors.length > 0 ? (
+                        activeInternalAuthors.map((auth, idx) => (
+                          <Link
+                            key={auth.id || idx}
+                            href={`/researchers?q=${encodeURIComponent(
+                              auth.full_name_th || auth.full_name_en || ""
+                            )}`}
+                            className="group rounded-lg border border-orange-200/80 bg-orange-50/40 px-3 py-2 text-xs hover:border-[#C2410C] hover:bg-orange-50 transition"
+                          >
+                            <div className="font-semibold text-gray-900 group-hover:text-[#C2410C]">
+                              {auth.prefix_title ? `${auth.prefix_title} ` : ""}
+                              {auth.full_name_th || auth.full_name_en}
+                            </div>
+                            <div className="text-[11px] text-gray-500">
+                              {auth.department_name || auth.faculty_name || "มจพ."}
+                              {auth.author_role ? ` • ${auth.author_role}` : ""}
+                            </div>
+                          </Link>
+                        ))
+                      ) : (
+                        <span className="text-xs text-gray-400">ไม่พบรายชื่อผู้แต่งภายใน</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {activeExternalAuthors.length > 0 && (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-semibold text-gray-600">
+                        ผู้ร่วมวิจัยภายนอก / นานาชาติ ({activeExternalAuthors.length} คน)
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeExternalAuthors.map((auth, idx) => (
+                          <span
+                            key={auth.id || idx}
+                            className="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs text-gray-700"
+                          >
+                            {auth.prefix_title ? `${auth.prefix_title} ` : ""}
+                            {auth.full_name_en || auth.full_name_th}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
+                {/* 5. SDGs */}
                 {activeModalPub.sdgs && activeModalPub.sdgs.length > 0 && (
                   <div className="space-y-2">
-                    <h3 className="text-xs font-semibold text-gray-500">
+                    <h3 className="text-xs font-semibold text-gray-600">
                       เป้าหมายการพัฒนาที่ยั่งยืน (SDGs)
                     </h3>
                     <div className="space-y-1.5">
@@ -872,32 +1608,105 @@ export default function RecordsPage() {
                   </div>
                 )}
 
-                {(activeModalPub.doi || activeModalPub.scopus_id) && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4 text-xs">
-                    {activeModalPub.doi && (
-                      <a
-                        href={
-                          activeModalPub.doi.startsWith("http")
-                            ? activeModalPub.doi
-                            : `https://doi.org/${activeModalPub.doi}`
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-orange-200 bg-orange-50 px-3 py-1.5 font-medium text-[#C2410C] hover:bg-orange-100"
-                      >
-                        <span>DOI: {activeModalPub.doi}</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                    {activeModalPub.scopus_id && (
-                      <span className="rounded-md border border-gray-200 bg-gray-50 px-3 py-1.5 text-gray-700">
-                        Scopus EID: {activeModalPub.scopus_id}
+                {/* 6. Full Original Excel Columns Table */}
+                <div className="border-t border-gray-200 pt-4 space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowExcelTable((prev) => !prev)}
+                    className="flex w-full items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition"
+                  >
+                    <span className="flex flex-wrap items-center gap-2 text-left">
+                      <FileSpreadsheet className="h-4 w-4 text-[#15803D] shrink-0" />
+                      <span>
+                        รายละเอียดตามคอลัมน์ในไฟล์ Excel ต้นฉบับ ({activeExcelEntries.length} คอลัมน์)
                       </span>
+                      {activeModalPub.source_sheet && (
+                        <span className="rounded bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+                          ชีต: {activeModalPub.source_sheet}
+                          {activeModalPub.source_row_number
+                            ? ` • แถว ${activeModalPub.source_row_number}`
+                            : ""}
+                        </span>
+                      )}
+                    </span>
+                    {modalDetailLoading ? (
+                      <span className="text-[11px] text-gray-500">กำลังโหลดคอลัมน์ Excel...</span>
+                    ) : showExcelTable ? (
+                      <ChevronUp className="h-4 w-4 text-emerald-700 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-emerald-700 shrink-0" />
                     )}
-                  </div>
-                )}
+                  </button>
 
-                <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4">
+                  {showExcelTable && (
+                    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+                      {activeExcelEntries.length > 0 ? (
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-gray-200 bg-gray-50 text-[11px] text-gray-500">
+                              <th className="w-44 sm:w-64 px-3.5 py-2 font-semibold border-r border-gray-200">
+                                ชื่อคอลัมน์ใน Excel
+                              </th>
+                              <th className="px-3.5 py-2 font-semibold">ข้อมูลที่บันทึกไว้</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-200">
+                            {activeExcelEntries.map((entry, idx) => {
+                              const isUrl = /^https?:\/\//i.test(entry.value);
+                              return (
+                                <tr
+                                  key={`${entry.key}-${idx}`}
+                                  className="align-top hover:bg-gray-50/70"
+                                >
+                                  <th className="w-44 sm:w-64 bg-gray-50/70 px-3.5 py-2 font-medium text-gray-700 border-r border-gray-200">
+                                    {entry.key}
+                                  </th>
+                                  <td className="px-3.5 py-2 text-gray-900 whitespace-pre-wrap break-words">
+                                    {isUrl ? (
+                                      <a
+                                        href={entry.value}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 text-[#C2410C] hover:underline break-all"
+                                      >
+                                        <span>{entry.value}</span>
+                                        <ExternalLink className="h-3 w-3 shrink-0" />
+                                      </a>
+                                    ) : (
+                                      entry.value
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      ) : !modalDetailLoading ? (
+                        <p className="p-4 text-xs text-gray-500">
+                          รายการนี้ถูกเพิ่มผ่านระบบโดยตรง (ไม่มีข้อมูลคอลัมน์จากไฟล์ Excel ต้นฉบับ)
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-6 py-3">
+                <span className="text-[11px] text-gray-500 truncate max-w-md">
+                  {activeModalPub.source_file
+                    ? `ไฟล์อ้างอิง: ${activeModalPub.source_file}${
+                        activeModalPub.source_sheet ? ` (ชีต: ${activeModalPub.source_sheet}` : ""
+                      }${
+                        activeModalPub.source_row_number
+                          ? `, แถวที่ ${activeModalPub.source_row_number})`
+                          : activeModalPub.source_sheet
+                            ? ")"
+                            : ""
+                      }`
+                    : `รหัสอ้างอิงบทความ: #${activeModalPub.id}`}
+                </span>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -905,7 +1714,7 @@ export default function RecordsPage() {
                       setActiveModalPub(null);
                       handleOpenEdit(p);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     <span>แก้ไขข้อมูล</span>
@@ -918,7 +1727,7 @@ export default function RecordsPage() {
                         activeModalPub.title_en || activeModalPub.title_th || "ผลงาน"
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>ลบผลงาน</span>
@@ -932,7 +1741,7 @@ export default function RecordsPage() {
         {/* Create / Edit Form Modal */}
         {isFormModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
-            <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-xl">
+            <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl">
               <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
                 <div>
                   <h2 className="font-heading text-lg font-bold text-gray-900">

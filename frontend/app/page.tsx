@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   BookOpen,
+  Building2,
   Check,
   Clock,
   Download,
@@ -19,6 +20,13 @@ import {
   X,
 } from "lucide-react";
 import { apiUrl } from "@/lib/api";
+import {
+  clientSearchEngine,
+  getCached,
+  InstantSearchDoc,
+  setCached,
+} from "@/lib/dataCache";
+import { useRealtimeRefresh } from "./components/RealtimeProvider";
 
 type StatsSummary = {
   total_publications?: number;
@@ -75,11 +83,14 @@ type ReportItem = {
 
 export default function HomePage() {
   const router = useRouter();
-  const [stats, setStats] = useState<StatsSummary | null>(null);
-  const [kpiData, setKpiData] = useState<KpiData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<StatsSummary | null>(() => getCached<StatsSummary>("stats"));
+  const [kpiData, setKpiData] = useState<KpiData | null>(() => getCached<KpiData>("kpi:2569"));
+  const [loading, setLoading] = useState(() => !getCached<StatsSummary>("stats"));
   const [apiOffline, setApiOffline] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [heroSearchOpen, setHeroSearchOpen] = useState(false);
+  const [heroIndexReady, setHeroIndexReady] = useState(() => clientSearchEngine.isReady());
+  const heroSearchRef = useRef<HTMLFormElement | null>(null);
   const [selectedKpiYear, setSelectedKpiYear] = useState<string>("2569");
 
   // Edit Targets Modal State
@@ -99,19 +110,44 @@ export default function HomePage() {
   const [reportSearch, setReportSearch] = useState("");
 
   useEffect(() => {
-    fetchGeneralStats();
+    fetchGeneralStats(Boolean(getCached<StatsSummary>("stats")));
+    if (!clientSearchEngine.isReady()) {
+      clientSearchEngine.warmUp().then(() => setHeroIndexReady(clientSearchEngine.isReady()));
+    }
+    const handleOutside = (e: MouseEvent) => {
+      if (heroSearchRef.current && !heroSearchRef.current.contains(e.target as Node)) {
+        setHeroSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const heroInstantSearch = useMemo(() => {
+    if (!heroIndexReady) return null;
+    return clientSearchEngine.search(searchQuery, "ALL", 7);
+  }, [heroIndexReady, searchQuery]);
 
   useEffect(() => {
     fetchKpiStats(selectedKpiYear);
   }, [selectedKpiYear]);
 
-  const fetchGeneralStats = async () => {
+  useRealtimeRefresh(
+    ["publications", "projects", "researchers", "kpi", "import", "database"],
+    () => {
+      fetchGeneralStats(true);
+      fetchKpiStats(selectedKpiYear);
+    }
+  );
+
+  const fetchGeneralStats = async (silent = false) => {
     try {
       const res = await fetch(apiUrl("/api/stats"));
       if (res.ok) {
         const data = await res.json();
         setStats(data);
+        setCached("stats", data);
         setApiOffline(false);
       } else {
         setApiOffline(true);
@@ -120,16 +156,19 @@ export default function HomePage() {
       setApiOffline(true);
       console.warn("Backend API (/api/stats) is currently unreachable.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   const fetchKpiStats = async (year: string) => {
+    const cached = getCached<KpiData>(`kpi:${year}`);
+    if (cached) setKpiData(cached);
     try {
       const res = await fetch(apiUrl(`/api/kpi/stats?year=${encodeURIComponent(year)}`));
       if (res.ok) {
         const data = await res.json();
         setKpiData(data);
+        setCached(`kpi:${year}`, data);
         setEditScopusTarget(data.targets?.scopus || 290);
         setEditInterTarget(data.targets?.international || 80);
         setEditIndustryTarget(data.targets?.industry || 4);
@@ -245,24 +284,30 @@ export default function HomePage() {
       {/* ===================================================================== */}
       {/* 1. INSTITUTIONAL HEADER BANNER WITH KMUTNB CAMPUS PHOTO               */}
       {/* ===================================================================== */}
-      <section className="relative overflow-hidden bg-gray-900 shadow-[inset_0_-24px_40px_-20px_rgba(0,0,0,0.45)]">
-        {/* Background Campus Image with subtle blur & dimming scrim */}
-        <img
-          src="/kmutnb-campus-banner.jpg"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-105 blur-[2px] brightness-[0.68]"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(100deg, rgba(17, 24, 39, 0.78) 0%, rgba(28, 25, 23, 0.66) 55%, rgba(17, 24, 39, 0.56) 100%)",
-          }}
-        />
+      <section
+        className={`relative flex min-h-[380px] sm:min-h-[430px] lg:min-h-[480px] xl:min-h-[520px] items-center bg-gray-900 shadow-[inset_0_-24px_40px_-20px_rgba(0,0,0,0.45)] ${
+          heroSearchOpen ? "z-40" : "z-10"
+        }`}
+      >
+        {/* Background Campus Image clipped cleanly without trapping search dropdown */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <img
+            src="/kmutnb-campus-banner.jpg"
+            alt=""
+            aria-hidden="true"
+            className="h-full w-full object-cover object-[center_44%] scale-[1.02] blur-[1px] brightness-[0.74]"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(15, 23, 42, 0.58) 0%, rgba(17, 24, 39, 0.70) 52%, rgba(15, 23, 42, 0.78) 100%)",
+            }}
+          />
+        </div>
 
-        <div className="relative z-10 mx-auto max-w-4xl px-4 pt-12 pb-20 sm:px-6 lg:px-8 lg:pt-16 lg:pb-24 text-center">
+        <div className="relative z-10 w-full mx-auto max-w-4xl px-4 pt-16 pb-24 sm:px-6 sm:pt-20 sm:pb-28 lg:px-8 lg:pt-24 lg:pb-32 text-center">
           <div className="space-y-5">
             <div>
               <p className="text-xs sm:text-sm font-semibold tracking-wide text-amber-300">
@@ -276,28 +321,101 @@ export default function HomePage() {
               </p>
             </div>
 
-            {/* Integrated Centered Search Bar */}
-            <form onSubmit={handleGlobalSearch} className="mx-auto max-w-2xl">
-              <div className="flex overflow-hidden rounded-lg border border-white/25 bg-white shadow-lg focus-within:border-[#EA580C] focus-within:ring-2 focus-within:ring-orange-400/30 transition">
+            {/* Integrated Centered Instant Search Bar (0ms On-Click Popover) */}
+            <form ref={heroSearchRef} onSubmit={handleGlobalSearch} className="relative mx-auto max-w-2xl">
+              <div className="flex overflow-hidden rounded-xl border border-white/30 bg-white shadow-[0_14px_34px_-8px_rgba(0,0,0,0.42)] focus-within:border-[#EA580C] focus-within:ring-2 focus-within:ring-orange-400/40 transition">
                 <div className="relative flex flex-1 items-center">
-                  <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-gray-400" />
+                  <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#C2410C]" />
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ค้นหาชื่อบทความ ชื่ออาจารย์ผู้วิจัย รหัส DOI หรือเลขที่โครงการ..."
-                    className="w-full bg-transparent py-3 pl-10 pr-3 text-sm text-gray-900 placeholder-gray-400 focus:outline-none"
+                    onFocus={() => {
+                      setHeroSearchOpen(true);
+                      if (!clientSearchEngine.isReady()) {
+                        clientSearchEngine.warmUp().then(() => setHeroIndexReady(clientSearchEngine.isReady()));
+                      }
+                    }}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setHeroSearchOpen(true);
+                    }}
+                    placeholder="สืบค้นชื่อบทความ ชื่ออาจารย์ผู้วิจัย รหัส DOI หรือเลขที่โครงการ..."
+                    className="w-full bg-transparent py-3.5 pl-10 pr-8 text-sm text-gray-900 placeholder-gray-400 focus:outline-none"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute right-2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                      aria-label="ล้างคำค้นหา"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="submit"
-                  className="btn-primary px-6 py-3 text-sm font-medium shrink-0"
+                  className="btn-primary px-6 py-3.5 text-sm font-semibold shrink-0"
                 >
                   สืบค้น
                 </button>
               </div>
+
+              {/* Instant Dropdown Results */}
+              {heroSearchOpen && heroInstantSearch && heroInstantSearch.results.length > 0 && (
+                <div className="surface-float absolute left-0 right-0 top-full mt-2 z-50 overflow-hidden rounded-2xl text-left animate-[fadeIn_100ms_ease-out]">
+                  <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/90 px-4 py-2 text-[11px]">
+                    <span className="font-semibold text-gray-600">
+                      {searchQuery.trim()
+                        ? `ผลการสืบค้นเบื้องต้น (${heroInstantSearch.totalMatches.toLocaleString()} รายการ)`
+                        : "รายการแนะนำและทางลัดสืบค้นข้อมูลงานวิจัย"}
+                    </span>
+                    <span className="text-gray-400">คลิกเพื่อเปิดดูรายละเอียด</span>
+                  </div>
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 bg-white">
+                    {heroInstantSearch.results.map((doc: InstantSearchDoc, idx: number) => (
+                      <button
+                        key={`${doc.type}-${doc.id}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setHeroSearchOpen(false);
+                          router.push(doc.href);
+                        }}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-orange-50/70 transition"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#C2410C]">
+                          {doc.type === "publication" ? (
+                            <BookOpen className="h-3.5 w-3.5" />
+                          ) : doc.type === "project" ? (
+                            <FolderKanban className="h-3.5 w-3.5 text-[#D97706]" />
+                          ) : doc.type === "researcher" ? (
+                            <Users className="h-3.5 w-3.5 text-[#15803D]" />
+                          ) : (
+                            <Building2 className="h-3.5 w-3.5 text-sky-700" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-gray-900">
+                            {doc.title}
+                          </p>
+                          {doc.subtitle && (
+                            <p className="truncate text-[11px] text-gray-500">{doc.subtitle}</p>
+                          )}
+                        </div>
+                        <span className="shrink-0 rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-bold text-gray-700">
+                          {doc.badge}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-gray-200">
                 <span className="text-gray-300">เข้าถึงด่วน:</span>
+                <Link href="/dashboard" className="font-medium text-white hover:text-amber-300 transition">
+                  แดชบอร์ดภาพรวม
+                </Link>
                 <Link href="/records" className="font-medium text-white hover:text-amber-300 transition">
                   ทะเบียนผลงานตีพิมพ์
                 </Link>
@@ -306,9 +424,6 @@ export default function HomePage() {
                 </Link>
                 <Link href="/researchers" className="font-medium text-white hover:text-amber-300 transition">
                   ทำเนียบนักวิจัย
-                </Link>
-                <Link href="/upload" className="font-medium text-white hover:text-emerald-300 transition">
-                  นำเข้าไฟล์ Excel
                 </Link>
               </div>
             </form>
@@ -324,7 +439,7 @@ export default function HomePage() {
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Link
               href="/records"
-              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-orange-300"
+              className="surface-card-hover surface-float group rounded-xl border-t-[3px] border-t-[#EA580C] p-4 sm:p-5 text-center hover:border-orange-300 hover:border-t-[#EA580C]"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
                 <span className="h-2 w-2 rounded-full bg-[#EA580C] shadow-[0_0_0_3px_rgba(234,88,12,0.14)]" />
@@ -340,7 +455,7 @@ export default function HomePage() {
 
             <Link
               href="/projects"
-              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-amber-300"
+              className="surface-card-hover surface-float group rounded-xl border-t-[3px] border-t-[#D97706] p-4 sm:p-5 text-center hover:border-amber-300 hover:border-t-[#D97706]"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
                 <span className="h-2 w-2 rounded-full bg-[#D97706] shadow-[0_0_0_3px_rgba(217,119,6,0.14)]" />
@@ -356,7 +471,7 @@ export default function HomePage() {
 
             <Link
               href="/researchers"
-              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-emerald-300"
+              className="surface-card-hover surface-float group rounded-xl border-t-[3px] border-t-[#15803D] p-4 sm:p-5 text-center hover:border-emerald-300 hover:border-t-[#15803D]"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
                 <span className="h-2 w-2 rounded-full bg-[#15803D] shadow-[0_0_0_3px_rgba(21,128,61,0.14)]" />
@@ -372,7 +487,7 @@ export default function HomePage() {
 
             <Link
               href="/records"
-              className="surface-card-hover surface-float group rounded-xl p-4 sm:p-5 text-center hover:border-red-300"
+              className="surface-card-hover surface-float group rounded-xl border-t-[3px] border-t-[#DC2626] p-4 sm:p-5 text-center hover:border-red-300 hover:border-t-[#DC2626]"
             >
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-gray-600">
                 <span className="h-2 w-2 rounded-full bg-[#DC2626] shadow-[0_0_0_3px_rgba(220,38,38,0.14)]" />
@@ -430,8 +545,8 @@ export default function HomePage() {
           id="kpi-section"
           className="surface-card scroll-mt-24 rounded-xl overflow-hidden"
         >
-          <div className="flex flex-col gap-4 border-b border-gray-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+          <div className="section-header-warm flex flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="section-accent-bar">
               <h2 className="font-heading text-base font-bold text-gray-900">
                 ตัวชี้วัดและเป้าหมายตามแผนปฏิบัติราชการ (Plan KPI Targets)
               </h2>
@@ -719,8 +834,8 @@ export default function HomePage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left: Structured Grant Classification */}
           <section className="surface-card lg:col-span-7 rounded-xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-              <div>
+            <div className="section-header-warm flex items-center justify-between px-6 py-4">
+              <div className="section-accent-bar">
                 <h2 className="font-heading text-base font-bold text-gray-900">
                   หมวดหมู่ทุนอุดหนุนการวิจัย
                 </h2>
@@ -795,13 +910,15 @@ export default function HomePage() {
 
           {/* Right: Clean Operational Menu List */}
           <section className="surface-card lg:col-span-5 rounded-xl overflow-hidden">
-            <div className="border-b border-gray-200 px-6 py-4">
-              <h2 className="font-heading text-base font-bold text-gray-900">
-                งานปฏิบัติการส่วนงานวิจัย
-              </h2>
-              <p className="mt-0.5 text-xs text-gray-500">
-                ทางลัดสำหรับจัดการทะเบียนข้อมูลและนำเข้าชุดข้อมูล
-              </p>
+            <div className="section-header-warm px-6 py-4">
+              <div className="section-accent-bar">
+                <h2 className="font-heading text-base font-bold text-gray-900">
+                  งานปฏิบัติการส่วนงานวิจัย
+                </h2>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  ทางลัดสำหรับจัดการทะเบียนข้อมูลและนำเข้าชุดข้อมูล
+                </p>
+              </div>
             </div>
 
             <div className="divide-y divide-gray-100">

@@ -7,12 +7,17 @@ import tempfile
 from contextlib import contextmanager
 
 from io import BytesIO
+import queue
 import pandas as pd
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, Response, jsonify, request, send_file, stream_with_context
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
 from database import initialize_database, get_db_connection, DATABASE_URL
+from realtime import realtime_broker
+from search_engine import search_engine
+
+realtime_broker.register_hook(lambda _ev: search_engine.invalidate())
 
 # Load environment variables
 from dotenv import load_dotenv
@@ -240,11 +245,49 @@ def normalize_publication_type(value):
     return value
 
 
+OFFICIAL_DEPARTMENT_ALIASES = [
+    ("ภาควิชาคณิตศาสตร์ (MA)", ("MA", "คณิตศาสตร์")),
+    ("ภาควิชาเคมีอุตสาหกรรม (IC)", ("IC", "เคมีอุตสาหกรรม")),
+    ("ภาควิชาเทคโนโลยีชีวภาพ (BT)", ("BT", "เทคโนโลยีชีวภาพ")),
+    (
+        "ภาควิชาฟิสิกส์อุตสาหกรรมและอุปกรณ์ทางการแพทย์ (IMI)",
+        ("IMI", "ฟิสิกส์อุตสาหกรรม", "ฟิสิกต์อุตสาหกรรม"),
+    ),
+    ("ภาควิชาวิทยาการคอมพิวเตอร์ (CS)", ("CS", "วิทยาการคอมพิวเตอร์")),
+    ("ภาควิชาสถิติประยุกต์ (AS)", ("AS", "สถิติประยุกต์")),
+    (
+        "ภาควิชาอุตสาหกรรมเกษตร อาหาร และสิ่งแวดล้อม (AFET)",
+        ("AFET", "อุตสาหกรรมเกษตร", "เทคโนโลอุตสาหกรรมเกษตร"),
+    ),
+    ("สำนักงานคณบดี (DO)", ("DO", "สำนักงานคณบดี")),
+]
+
+INVALID_DEPARTMENT_TOKENS = {
+    "-", "งบประมาณ", "จำนวน", "รวม", "ภาควิชา", "หน่วยงาน", "หน่วยงาน / ภาควิชา", "สังกัด",
+}
+
+
 def normalize_department(value):
     value = clean_str(value)
-    if not value or value == "-":
+    if not value:
         return None
-    return re.sub(r"\s+", " ", value).strip()
+    cleaned = re.sub(r"\s+", " ", value).strip()
+    if not cleaned or cleaned in INVALID_DEPARTMENT_TOKENS:
+        return None
+    # Reject purely numeric / currency values accidentally shifted from budget columns
+    if re.fullmatch(r"[\d,.\s]+", cleaned):
+        return None
+    upper = cleaned.upper()
+    for canonical, aliases in OFFICIAL_DEPARTMENT_ALIASES:
+        if cleaned == canonical:
+            return canonical
+        for alias in aliases:
+            if len(alias) <= 4:
+                if upper == alias or upper.endswith(f"({alias})"):
+                    return canonical
+            elif alias in cleaned:
+                return canonical
+    return None
 
 
 def upsert_department(cur, value):
@@ -622,6 +665,74 @@ def health_check():
     return jsonify({"status": "ok", "message": "KMUTNB Research API is running"})
 
 
+@app.route("/api/realtime/status", methods=["GET"])
+def realtime_status():
+    """Return real-time SSE broker status and active subscriber metrics."""
+    return jsonify(realtime_broker.get_status())
+
+
+@app.route("/api/search/instant", methods=["GET"])
+def instant_search():
+    """Sub-millisecond Hybrid Inverted Index + Character Trigram + Prefix Trie search."""
+    q = request.args.get("q", "").strip()
+    doc_type = request.args.get("type", "ALL").strip()
+    limit = min(40, max(1, request.args.get("limit", 12, type=int) or 12))
+    return jsonify(search_engine.search(q, doc_type=doc_type, limit=limit))
+
+
+@app.route("/api/search/index", methods=["GET"])
+def search_index_bundle():
+    """Compact searchable index payload for 0ms client-side instant search."""
+    payload = search_engine.export_client_index()
+    resp = jsonify(payload)
+    resp.headers["Cache-Control"] = "public, max-age=30"
+    return resp
+
+
+@app.route("/api/events/stream", methods=["GET"])
+def realtime_events_stream():
+    """Server-Sent Events (SSE) endpoint pushing live data updates to connected clients."""
+    last_event_header = request.headers.get("Last-Event-ID") or request.args.get("last_event_id")
+    last_event_id = None
+    if last_event_header:
+        try:
+            last_event_id = int(last_event_header)
+        except ValueError:
+            last_event_id = None
+
+    def event_generator():
+        client_queue, missed_events = realtime_broker.subscribe(last_event_id=last_event_id)
+        try:
+            # Suggest browser auto-reconnect interval (3s)
+            yield "retry: 3000\n\n"
+            yield realtime_broker.format_sse("connected", realtime_broker.get_status())
+
+            # Replay any missed events on reconnect
+            for missed in missed_events:
+                yield realtime_broker.format_sse("data_changed", missed, event_id=missed["id"])
+
+            while True:
+                try:
+                    event = client_queue.get(timeout=20)
+                    yield realtime_broker.format_sse("data_changed", event, event_id=event["id"])
+                except queue.Empty:
+                    # Keep-alive comment prevents idle proxy/browser timeouts
+                    yield ": heartbeat\n\n"
+        except GeneratorExit:
+            pass
+        finally:
+            realtime_broker.unsubscribe(client_queue)
+
+    response = Response(
+        stream_with_context(event_generator()),
+        mimetype="text/event-stream",
+    )
+    response.headers["Cache-Control"] = "no-cache, no-transform"
+    response.headers["Connection"] = "keep-alive"
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
+
+
 # ============================================================================
 # RELATIONAL SYNC HELPERS (FOR CRUD APIS)
 # ============================================================================
@@ -767,15 +878,20 @@ def get_publications():
         department = request.args.get("department", "").strip()
         year = request.args.get("year", "").strip()
         sdg = request.args.get("sdg", "").strip().upper()
+        database_source = request.args.get("database_source", "").strip()
+        collab = request.args.get("collab", "").strip().upper()
         limit_param = request.args.get("limit")
         offset = request.args.get("offset", 0, type=int)
 
         query = """
-            SELECT 
+            SELECT
                 p.id,
                 p.title_th,
                 p.title_en,
                 p.publication_type,
+                p.related_project,
+                p.is_student_graduation,
+                p.database_source,
                 p.volume,
                 p.issue_number,
                 p.page_range,
@@ -784,6 +900,8 @@ def get_publications():
                 p.external_url,
                 p.quartile,
                 p.percentile,
+                p.accepted_date,
+                p.online_first_date,
                 p.published_date,
                 EXTRACT(YEAR FROM p.published_date)::INT as publication_year,
                 p.status,
@@ -791,6 +909,25 @@ def get_publications():
                 j.journal_name,
                 j.issn,
                 r_lead.full_name_th as lead_researcher_name,
+                ir.sheet_name as source_sheet,
+                ir.source_row as source_row_number,
+                ib.source_file as source_file,
+                COALESCE(ir.raw_data->>'ประเภทบทความวารสาร', ir.raw_data->>'ประเภทบทความประชุมวิชาการ') as excel_pub_subtype,
+                ir.raw_data->>'ชื่อการประชุม' as conference_name,
+                ir.raw_data->>'สถานที่จัดการประชุม' as conference_location,
+                ir.raw_data->>'ประเทศ' as conference_country,
+                ir.raw_data->>'ระดับบทความ' as conference_level,
+                ir.raw_data->>'วันที่เริ่มการประชุม (พ.ศ.)' as conference_start_date,
+                ir.raw_data->>'วันที่สิ้นสุดการประชุม (พ.ศ.)' as conference_end_date,
+                ir.raw_data->>'ตำแหน่งในทีม' as team_roles,
+                ir.raw_data->>'แหล่งที่มาของข้อมูล' as data_source_origin,
+                ir.raw_data->>'หัวหน้าทีม/เจ้าของผลงาน' as excel_lead_author,
+                EXISTS (
+                    SELECT 1 FROM publication_authors pa_ext
+                    JOIN researchers r_ext ON pa_ext.researcher_id = r_ext.id
+                    WHERE pa_ext.publication_id = p.id
+                    AND NOT COALESCE(r_ext.is_internal, TRUE)
+                ) as has_external_coauthor,
                 COALESCE(
                     (
                         SELECT json_agg(
@@ -800,6 +937,8 @@ def get_publications():
                                 'full_name_th', r.full_name_th,
                                 'full_name_en', r.full_name_en,
                                 'prefix_title', r.prefix_title,
+                                'academic_position', r.academic_position,
+                                'is_internal', COALESCE(r.is_internal, TRUE),
                                 'author_role', pa.author_role,
                                 'author_order', pa.author_order,
                                 'faculty_name', f.name_th,
@@ -844,6 +983,11 @@ def get_publications():
             FROM publications p
             LEFT JOIN journals j ON p.journal_id = j.id
             LEFT JOIN researchers r_lead ON p.lead_researcher_id = r_lead.id
+            LEFT JOIN import_rows ir ON ir.id = COALESCE(
+                p.source_row_id,
+                (SELECT psr.source_row_id FROM publication_source_rows psr WHERE psr.publication_id = p.id LIMIT 1)
+            )
+            LEFT JOIN import_batches ib ON ib.id = ir.batch_id
             WHERE 1=1
         """
         params = []
@@ -851,10 +995,13 @@ def get_publications():
         if q:
             query += """
                 AND (
-                    p.title_en ILIKE %s 
-                    OR p.title_th ILIKE %s 
-                    OR j.journal_name ILIKE %s 
-                    OR p.doi ILIKE %s 
+                    p.title_en ILIKE %s
+                    OR p.title_th ILIKE %s
+                    OR j.journal_name ILIKE %s
+                    OR p.doi ILIKE %s
+                    OR p.scopus_id ILIKE %s
+                    OR p.database_source ILIKE %s
+                    OR p.related_project ILIKE %s
                     OR EXISTS (
                         SELECT 1 FROM publication_authors pa2
                         JOIN researchers r2 ON pa2.researcher_id = r2.id
@@ -864,7 +1011,7 @@ def get_publications():
                 )
             """
             search_param = f"%{q}%"
-            params.extend([search_param, search_param, search_param, search_param, search_param, search_param])
+            params.extend([search_param] * 9)
 
         if quartile and quartile != "ALL":
             query += " AND p.quartile = %s"
@@ -873,6 +1020,22 @@ def get_publications():
         if publication_type and publication_type != "ALL":
             query += " AND p.publication_type = %s"
             params.append(publication_type)
+
+        if database_source and database_source.upper() != "ALL":
+            query += " AND p.database_source ILIKE %s"
+            params.append(f"%{database_source}%")
+
+        if collab == "EXTERNAL_COAUTHOR":
+            query += """
+                AND EXISTS (
+                    SELECT 1 FROM publication_authors pa_c
+                    JOIN researchers r_c ON pa_c.researcher_id = r_c.id
+                    WHERE pa_c.publication_id = p.id
+                    AND NOT COALESCE(r_c.is_internal, TRUE)
+                )
+            """
+        elif collab == "GRADUATION":
+            query += " AND UPPER(TRIM(COALESCE(p.is_student_graduation, ''))) = 'Y'"
 
         if department and department != "ALL":
             query += """
@@ -916,8 +1079,16 @@ def get_publications():
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
                 cur.execute(query, tuple(params))
-                records = cur.fetchall()
-                return jsonify([dict(row) for row in records])
+                records = []
+                for row in cur.fetchall():
+                    item = dict(row)
+                    for date_col in ("accepted_date", "online_first_date", "published_date"):
+                        if item.get(date_col) is not None and hasattr(item[date_col], "isoformat"):
+                            item[date_col] = item[date_col].isoformat()
+                    if item.get("percentile") is not None:
+                        item["percentile"] = float(item["percentile"])
+                    records.append(item)
+                return jsonify(records)
     except Exception as e:
         logger.error(f"Error fetching publications: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
@@ -928,12 +1099,32 @@ def get_publication_by_id(pub_id):
     """Get single publication details"""
     try:
         query = """
-            SELECT 
+            SELECT
                 p.*,
                 EXTRACT(YEAR FROM p.published_date)::INT as publication_year,
                 j.journal_name,
                 j.issn,
                 r_lead.full_name_th as lead_researcher_name,
+                ir.sheet_name as source_sheet,
+                ir.source_row as source_row_number,
+                ir.raw_data as source_raw_data,
+                ib.source_file as source_file,
+                COALESCE(ir.raw_data->>'ประเภทบทความวารสาร', ir.raw_data->>'ประเภทบทความประชุมวิชาการ') as excel_pub_subtype,
+                ir.raw_data->>'ชื่อการประชุม' as conference_name,
+                ir.raw_data->>'สถานที่จัดการประชุม' as conference_location,
+                ir.raw_data->>'ประเทศ' as conference_country,
+                ir.raw_data->>'ระดับบทความ' as conference_level,
+                ir.raw_data->>'วันที่เริ่มการประชุม (พ.ศ.)' as conference_start_date,
+                ir.raw_data->>'วันที่สิ้นสุดการประชุม (พ.ศ.)' as conference_end_date,
+                ir.raw_data->>'ตำแหน่งในทีม' as team_roles,
+                ir.raw_data->>'แหล่งที่มาของข้อมูล' as data_source_origin,
+                ir.raw_data->>'หัวหน้าทีม/เจ้าของผลงาน' as excel_lead_author,
+                EXISTS (
+                    SELECT 1 FROM publication_authors pa_ext
+                    JOIN researchers r_ext ON pa_ext.researcher_id = r_ext.id
+                    WHERE pa_ext.publication_id = p.id
+                    AND NOT COALESCE(r_ext.is_internal, TRUE)
+                ) as has_external_coauthor,
                 COALESCE(
                     (
                         SELECT json_agg(
@@ -943,6 +1134,8 @@ def get_publication_by_id(pub_id):
                                 'full_name_th', r.full_name_th,
                                 'full_name_en', r.full_name_en,
                                 'prefix_title', r.prefix_title,
+                                'academic_position', r.academic_position,
+                                'is_internal', COALESCE(r.is_internal, TRUE),
                                 'author_role', pa.author_role,
                                 'author_order', pa.author_order,
                                 'faculty_name', f.name_th,
@@ -987,6 +1180,11 @@ def get_publication_by_id(pub_id):
             FROM publications p
             LEFT JOIN journals j ON p.journal_id = j.id
             LEFT JOIN researchers r_lead ON p.lead_researcher_id = r_lead.id
+            LEFT JOIN import_rows ir ON ir.id = COALESCE(
+                p.source_row_id,
+                (SELECT psr.source_row_id FROM publication_source_rows psr WHERE psr.publication_id = p.id LIMIT 1)
+            )
+            LEFT JOIN import_batches ib ON ib.id = ir.batch_id
             WHERE p.id = %s;
         """
         with get_db_connection(DATABASE_URL) as conn:
@@ -994,7 +1192,47 @@ def get_publication_by_id(pub_id):
                 cur.execute(query, (pub_id,))
                 record = cur.fetchone()
                 if record:
-                    return jsonify(dict(record))
+                    item = dict(record)
+                    for date_col in ("accepted_date", "online_first_date", "published_date", "created_at", "updated_at"):
+                        if item.get(date_col) is not None and hasattr(item[date_col], "isoformat"):
+                            item[date_col] = item[date_col].isoformat()
+                    if item.get("percentile") is not None:
+                        item["percentile"] = float(item["percentile"])
+
+                    # Attach linked research project deadline/extension info if related_project matches
+                    linked_project = None
+                    rel_text = (item.get("related_project") or "").strip()
+                    if rel_text:
+                        cur.execute(
+                            """
+                            SELECT id FROM research_projects
+                            WHERE LOWER(TRIM(COALESCE(title_th, ''))) = LOWER(%s)
+                               OR title_th ILIKE %s
+                               OR project_code ILIKE %s
+                            ORDER BY fiscal_year DESC NULLS LAST, id DESC
+                            LIMIT 1;
+                            """,
+                            (rel_text, f"%{rel_text[:30]}%", f"%{rel_text[:20]}%"),
+                        )
+                        match_proj = cur.fetchone()
+                        if match_proj:
+                            full_proj = _fetch_single_project_detail(cur, match_proj["id"])
+                            if full_proj:
+                                linked_project = {
+                                    "id": full_proj["id"],
+                                    "project_code": full_proj.get("project_code"),
+                                    "title_th": full_proj.get("title_th"),
+                                    "status": full_proj.get("status"),
+                                    "status_group": full_proj.get("status_group"),
+                                    "has_extension": full_proj.get("has_extension"),
+                                    "extended_end_date_th": full_proj.get("extended_end_date_th"),
+                                    "contract_start_date_th": full_proj.get("contract_start_date_th"),
+                                    "contract_end_date_th": full_proj.get("contract_end_date_th"),
+                                    "is_overdue": full_proj.get("is_overdue"),
+                                    "deadline_alert_text": full_proj.get("deadline_alert_text"),
+                                }
+                    item["linked_project"] = linked_project
+                    return jsonify(item)
                 return jsonify({"error": "Publication not found"}), 404
     except Exception as e:
         logger.error(f"Error fetching publication {pub_id}: {e}")
@@ -1089,6 +1327,13 @@ def create_publication():
                 sync_publication_sdgs(cur, new_pub_id, data.get("sdgs"))
 
             conn.commit()
+
+        realtime_broker.publish(
+            entity="publications",
+            action="created",
+            record_id=new_pub_id,
+            summary=f"เพิ่มผลงานตีพิมพ์ใหม่: {(clean_str(data.get('title_en')) or '')[:80]}",
+        )
 
         return jsonify({
             "success": True,
@@ -1213,6 +1458,13 @@ def update_publication(pub_id):
 
             conn.commit()
 
+        realtime_broker.publish(
+            entity="publications",
+            action="updated",
+            record_id=pub_id,
+            summary="อัปเดตรายละเอียดผลงานตีพิมพ์",
+        )
+
         return jsonify({
             "success": True,
             "id": pub_id,
@@ -1239,6 +1491,13 @@ def delete_publication(pub_id):
                 # Delete publication (cascades to publication_authors and publication_sdgs)
                 cur.execute("DELETE FROM publications WHERE id = %s;", (pub_id,))
             conn.commit()
+
+        realtime_broker.publish(
+            entity="publications",
+            action="deleted",
+            record_id=pub_id,
+            summary="ลบรายการผลงานตีพิมพ์ออกจากระบบ",
+        )
 
         return jsonify({
             "success": True,
@@ -1312,6 +1571,11 @@ def export_publications():
             FROM publications p
             LEFT JOIN journals j ON p.journal_id = j.id
             LEFT JOIN researchers r_lead ON p.lead_researcher_id = r_lead.id
+            LEFT JOIN import_rows ir ON ir.id = COALESCE(
+                p.source_row_id,
+                (SELECT psr.source_row_id FROM publication_source_rows psr WHERE psr.publication_id = p.id LIMIT 1)
+            )
+            LEFT JOIN import_batches ib ON ib.id = ir.batch_id
             WHERE 1=1
         """
         params = []
@@ -1560,194 +1824,693 @@ def get_stats():
 
 @app.route("/api/dashboard/analytics", methods=["GET"])
 def get_dashboard_analytics():
-    """Comprehensive analytics endpoint powering the executive Dashboard charts."""
+    """Comprehensive BI analytics endpoint with global year & department filtering."""
     try:
+        year_param = (request.args.get("year") or "ALL").strip()
+        dept_param = (request.args.get("department") or "ALL").strip()
+
+        selected_year_ce = None
+        selected_year_be = "ALL"
+        if year_param.upper() not in {"ALL", "0", ""}:
+            try:
+                y_val = int(year_param)
+                if y_val > 2400:
+                    selected_year_be = y_val
+                    selected_year_ce = y_val - 543
+                else:
+                    selected_year_ce = y_val
+                    selected_year_be = y_val + 543
+            except ValueError:
+                selected_year_ce = None
+                selected_year_be = "ALL"
+
+        selected_dept = None
+        if dept_param.upper() not in {"ALL", ""}:
+            selected_dept = normalize_department(dept_param) or dept_param
+
+        # Helper builder for publication WHERE clauses (table alias: p)
+        def build_pub_where(include_year=True, include_dept=True):
+            clauses = []
+            params = []
+            if include_year and selected_year_ce is not None:
+                clauses.append("EXTRACT(YEAR FROM p.published_date) = %s")
+                params.append(selected_year_ce)
+            if include_dept and selected_dept:
+                clauses.append(
+                    """EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_f
+                        JOIN departments d_f ON d_f.id = pd_f.department_id
+                        WHERE pd_f.publication_id = p.id AND d_f.name = %s
+                    )"""
+                )
+                params.append(selected_dept)
+            return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+        pub_where, pub_params = build_pub_where(include_year=True, include_dept=True)
+        pub_where_no_year, pub_params_no_year = build_pub_where(include_year=False, include_dept=True)
+
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
-                # 1. Publications overview
+                # 0. Available filter options (all years & 8 official departments)
                 cur.execute("""
+                    SELECT DISTINCT y FROM (
+                        SELECT EXTRACT(YEAR FROM published_date)::INT AS y
+                        FROM publications
+                        WHERE published_date IS NOT NULL AND EXTRACT(YEAR FROM published_date) BETWEEN 2015 AND 2030
+                        UNION
+                        SELECT fiscal_year AS y
+                        FROM research_projects
+                        WHERE fiscal_year IS NOT NULL AND fiscal_year BETWEEN 2015 AND 2030
+                    ) years
+                    ORDER BY y DESC;
+                """)
+                available_years = [int(r["y"]) + 543 for r in cur.fetchall()]
+                if 2569 not in available_years:
+                    available_years.insert(0, 2569)
+
+                cur.execute("SELECT id, name FROM departments ORDER BY name ASC;")
+                all_departments = [dict(r) for r in cur.fetchall()]
+                available_departments = [d["name"] for d in all_departments]
+
+                # 1. Publications overview + statistical quality metrics
+                cur.execute(
+                    f"""
                     SELECT
                         COUNT(*) AS total,
-                        COUNT(CASE WHEN publication_type ILIKE '%%proceeding%%' OR publication_type ILIKE '%%conference%%' OR publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding_count,
-                        COUNT(CASE WHEN publication_type NOT ILIKE '%%proceeding%%' AND publication_type NOT ILIKE '%%conference%%' AND publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal_count,
-                        COUNT(CASE WHEN UPPER(COALESCE(quartile, '')) = 'Q1' THEN 1 END) AS q1_count
-                    FROM publications;
-                """)
+                        COUNT(CASE WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding_count,
+                        COUNT(CASE WHEN p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN 1 END) AS q1_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q2' THEN 1 END) AS q2_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) IN ('Q1', 'Q2') THEN 1 END) AS q1_q2_count,
+                        ROUND(AVG(p.percentile)::NUMERIC, 1) AS avg_percentile,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.is_student_graduation, 'N')) = 'Y' THEN 1 END) AS student_grad_count
+                    FROM publications p
+                    {pub_where};
+                    """,
+                    pub_params,
+                )
                 pub_ov = cur.fetchone()
 
-                # 2. Projects & budget overview
-                cur.execute("""
-                    SELECT
-                        COUNT(*) AS total,
-                        COUNT(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN 1 END) AS internal_count,
-                        COUNT(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN 1 END) AS external_count,
-                        COALESCE(SUM(p.budget), 0) AS total_budget,
-                        COALESCE(SUM(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN p.budget ELSE 0 END), 0) AS internal_budget,
-                        COALESCE(SUM(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN p.budget ELSE 0 END), 0) AS external_budget
-                    FROM research_projects p
-                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id;
-                """)
-                proj_ov = cur.fetchone()
+                # International collaboration count under active filters
+                cur.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT p.id) AS count
+                    FROM publications p
+                    JOIN publication_authors pa ON pa.publication_id = p.id
+                    JOIN researchers r ON r.id = pa.researcher_id
+                    {pub_where + (' AND ' if pub_where else 'WHERE ')} r.is_internal = FALSE;
+                    """,
+                    pub_params,
+                )
+                intl_collab_count = cur.fetchone()["count"] or 0
 
-                # 3. Researchers, departments, journals, publishers
-                cur.execute("""
+                # 2. Researchers, departments, journals, publishers
+                res_dept_where = ""
+                res_dept_params = []
+                if selected_dept:
+                    res_dept_where = "JOIN departments d_r ON d_r.id = r.department_id WHERE d_r.name = %s"
+                    res_dept_params = [selected_dept]
+                cur.execute(
+                    f"""
                     SELECT
                         COUNT(*) AS total,
-                        COUNT(CASE WHEN is_internal = TRUE THEN 1 END) AS internal_count,
-                        COUNT(CASE WHEN is_internal = FALSE THEN 1 END) AS external_count
-                    FROM researchers;
-                """)
+                        COUNT(CASE WHEN r.is_internal = TRUE THEN 1 END) AS internal_count,
+                        COUNT(CASE WHEN r.is_internal = FALSE THEN 1 END) AS external_count
+                    FROM researchers r
+                    {res_dept_where};
+                    """,
+                    res_dept_params,
+                )
                 res_ov = cur.fetchone()
 
-                cur.execute("SELECT COUNT(*) AS c FROM departments;")
-                dept_count = cur.fetchone()["c"]
+                dept_count = len(all_departments)
                 cur.execute("SELECT COUNT(*) AS c FROM journals;")
                 journal_venue_count = cur.fetchone()["c"]
                 cur.execute("SELECT COUNT(*) AS c FROM publishers;")
                 publisher_count = cur.fetchone()["c"]
 
-                # 4. Publications by year (Journal vs Proceeding)
-                cur.execute("""
+                # 3. Publications by year (Journal vs Proceeding + Q1/Q2 quality overlay)
+                year_series_where = (
+                    f"{pub_where_no_year} AND p.published_date IS NOT NULL AND EXTRACT(YEAR FROM p.published_date) BETWEEN 2018 AND 2030"
+                    if pub_where_no_year
+                    else "WHERE p.published_date IS NOT NULL AND EXTRACT(YEAR FROM p.published_date) BETWEEN 2018 AND 2030"
+                )
+                cur.execute(
+                    f"""
                     SELECT
-                        EXTRACT(YEAR FROM published_date)::INT AS year_ce,
-                        COUNT(CASE WHEN publication_type ILIKE '%%proceeding%%' OR publication_type ILIKE '%%conference%%' OR publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding,
-                        COUNT(CASE WHEN publication_type NOT ILIKE '%%proceeding%%' AND publication_type NOT ILIKE '%%conference%%' AND publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal,
+                        EXTRACT(YEAR FROM p.published_date)::INT AS year_ce,
+                        COUNT(CASE WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding,
+                        COUNT(CASE WHEN p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN 1 END) AS q1_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q2' THEN 1 END) AS q2_count,
                         COUNT(*) AS total
-                    FROM publications
-                    WHERE published_date IS NOT NULL
-                      AND EXTRACT(YEAR FROM published_date) BETWEEN 2018 AND 2030
+                    FROM publications p
+                    {year_series_where}
                     GROUP BY year_ce
                     ORDER BY year_ce ASC;
-                """)
+                    """,
+                    pub_params_no_year,
+                )
                 pubs_by_year = [
                     {
                         "year_ce": r["year_ce"],
                         "year_be": r["year_ce"] + 543,
                         "journal": r["journal"],
                         "proceeding": r["proceeding"],
+                        "q1_count": r["q1_count"],
+                        "q2_count": r["q2_count"],
+                        "q1_rate": round((r["q1_count"] / r["total"]) * 100, 1) if r["total"] else 0,
                         "total": r["total"],
                     }
                     for r in cur.fetchall()
                 ]
 
-                # 5. Quartile distribution
-                cur.execute("""
+                # Compute YoY publication growth (latest completed year vs previous year)
+                yoy_info = {
+                    "growth_pct": None,
+                    "latest_year_be": None,
+                    "prev_year_be": None,
+                    "latest_count": 0,
+                    "prev_count": 0,
+                }
+                if len(pubs_by_year) >= 2:
+                    # Prefer comparing selected year vs year-1, or last two years with >=10 papers
+                    target_idx = len(pubs_by_year) - 1
+                    if selected_year_ce is not None:
+                        for idx_y, item_y in enumerate(pubs_by_year):
+                            if item_y["year_ce"] == selected_year_ce:
+                                target_idx = idx_y
+                                break
+                    elif pubs_by_year[-1]["total"] < 20 and len(pubs_by_year) >= 3:
+                        # Latest partial year (e.g. current calendar year just started) -> compare previous full year
+                        target_idx = len(pubs_by_year) - 2
+                    if target_idx >= 1:
+                        curr_y = pubs_by_year[target_idx]
+                        prev_y = pubs_by_year[target_idx - 1]
+                        if prev_y["total"] > 0:
+                            yoy_info = {
+                                "growth_pct": round(((curr_y["total"] - prev_y["total"]) / prev_y["total"]) * 100, 1),
+                                "latest_year_be": curr_y["year_be"],
+                                "prev_year_be": prev_y["year_be"],
+                                "latest_count": curr_y["total"],
+                                "prev_count": prev_y["total"],
+                            }
+
+                # 4. Quartile distribution
+                cur.execute(
+                    f"""
                     SELECT
-                        COALESCE(NULLIF(TRIM(quartile), ''), 'Unranked') AS quartile,
+                        COALESCE(NULLIF(TRIM(p.quartile), ''), 'Unranked') AS quartile,
                         COUNT(*) AS count
-                    FROM publications
+                    FROM publications p
+                    {pub_where}
                     GROUP BY 1;
-                """)
+                    """,
+                    pub_params,
+                )
                 q_map = {r["quartile"]: r["count"] for r in cur.fetchall()}
                 quartile_order = ["Q1", "Q2", "Q3", "Q4", "Unranked"]
                 quartile_distribution = [{"quartile": q, "count": q_map.get(q, 0)} for q in quartile_order]
 
-                # 6. Publications by department
-                cur.execute("""
-                    SELECT d.name AS department, COUNT(DISTINCT pd.publication_id) AS count
-                    FROM publication_departments pd
-                    JOIN departments d ON d.id = pd.department_id
-                    GROUP BY d.name
-                    ORDER BY count DESC, d.name ASC
-                    LIMIT 10;
-                """)
-                pubs_by_department = [dict(r) for r in cur.fetchall()]
-
-                # 7. Projects & budget by fiscal year (last 10 years)
-                cur.execute("""
+                # 5. Publications by department (all 8 official departments under active year filter)
+                dept_pub_year_clause = "AND EXTRACT(YEAR FROM p.published_date) = %s" if selected_year_ce is not None else ""
+                dept_pub_params = [selected_year_ce] if selected_year_ce is not None else []
+                cur.execute(
+                    f"""
                     SELECT
-                        p.fiscal_year AS year_ce,
-                        COUNT(CASE WHEN COALESCE(fs.source_type, 'INTERNAL') <> 'EXTERNAL' AND COALESCE(p.project_type, '') <> 'external_grant' THEN 1 END) AS internal_count,
-                        COUNT(CASE WHEN fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant' THEN 1 END) AS external_count,
-                        COUNT(*) AS total_count,
-                        COALESCE(SUM(p.budget), 0) AS total_budget
-                    FROM research_projects p
-                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-                    WHERE p.fiscal_year IS NOT NULL AND p.fiscal_year BETWEEN 2012 AND 2030
-                    GROUP BY p.fiscal_year
-                    ORDER BY p.fiscal_year DESC
-                    LIMIT 10;
-                """)
-                projs_by_year = [
-                    {
-                        "year_ce": r["year_ce"],
-                        "year_be": r["year_ce"] + 543,
-                        "internal_count": r["internal_count"],
-                        "external_count": r["external_count"],
-                        "total_count": r["total_count"],
-                        "total_budget": float(r["total_budget"] or 0),
-                    }
-                    for r in reversed(cur.fetchall())
+                        d.name AS department,
+                        COUNT(DISTINCT r_all.id) AS researcher_count,
+                        COUNT(DISTINCT CASE WHEN p.id IS NOT NULL THEN p.id END) AS count,
+                        COUNT(DISTINCT CASE WHEN p.id IS NOT NULL AND (p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%') THEN p.id END) AS journal_count,
+                        COUNT(DISTINCT CASE WHEN p.id IS NOT NULL AND (p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%') THEN p.id END) AS proceeding_count,
+                        COUNT(DISTINCT CASE WHEN p.id IS NOT NULL AND UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN p.id END) AS q1_count,
+                        ROUND(AVG(CASE WHEN p.id IS NOT NULL THEN p.percentile END)::NUMERIC, 1) AS avg_percentile
+                    FROM departments d
+                    LEFT JOIN researchers r_all ON r_all.department_id = d.id
+                    LEFT JOIN publication_departments pd ON pd.department_id = d.id
+                    LEFT JOIN publications p ON p.id = pd.publication_id {dept_pub_year_clause}
+                    GROUP BY d.id, d.name
+                    ORDER BY count DESC, d.name ASC;
+                    """,
+                    dept_pub_params,
+                )
+                dept_pub_rows = [dict(r) for r in cur.fetchall()]
+                pubs_by_department = [
+                    {"department": r["department"], "count": r["count"]}
+                    for r in dept_pub_rows
                 ]
 
-                # 8. Project status breakdown (cleanly separating ปิดทุน vs ยังไม่ปิดทุน/ขยายเวลา vs ดำเนินการ)
-                cur.execute("""
-                    SELECT
-                        CASE
-                            WHEN status IS NULL OR TRIM(status) = '' THEN 'ไม่ระบุสถานะในเอกสาร'
-                            WHEN status ILIKE '%%ยังไม่ปิดทุน%%' OR status ILIKE '%%ขยายเวลา%%' THEN 'ยังไม่ปิดทุน / ขอขยายเวลา'
-                            WHEN status ILIKE '%%ปิดทุน%%' OR status ILIKE '%%ปิดโครงการ%%' OR status ILIKE '%%เสร็จสิ้น%%' THEN 'ปิดทุนแล้ว'
-                            ELSE 'อยู่ระหว่างดำเนินโครงการ'
-                        END AS status_group,
-                        COUNT(*) AS count
-                    FROM research_projects
-                    GROUP BY 1
-                    ORDER BY count DESC;
-                """)
-                project_status_breakdown = [dict(r) for r in cur.fetchall()]
-
-                # 9. Top SDGs
-                cur.execute("""
-                    SELECT g.sdg_code AS code, g.description_th, COUNT(ps.publication_id) AS count
+                # 6. Top SDGs (respecting active filters)
+                cur.execute(
+                    f"""
+                    SELECT g.sdg_code AS code, g.description_th, COUNT(DISTINCT ps.publication_id) AS count
                     FROM sdg_goals g
                     JOIN publication_sdgs ps ON g.id = ps.sdg_id
+                    JOIN publications p ON p.id = ps.publication_id
+                    {pub_where}
                     GROUP BY g.id, g.sdg_code, g.description_th
                     ORDER BY count DESC, g.id ASC
-                    LIMIT 8;
-                """)
+                    LIMIT 10;
+                    """,
+                    pub_params,
+                )
                 top_sdgs = [dict(r) for r in cur.fetchall()]
 
-                # 10. Top internal faculty researchers
-                cur.execute("""
+                # 7. Top Journals Leaderboard
+                cur.execute(
+                    f"""
+                    SELECT
+                        j.id,
+                        j.journal_name,
+                        j.issn,
+                        COUNT(p.id) AS pub_count,
+                        COUNT(CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN 1 END) AS q1_count,
+                        MIN(CASE
+                            WHEN UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN 'Q1'
+                            WHEN UPPER(COALESCE(p.quartile, '')) = 'Q2' THEN 'Q2'
+                            WHEN UPPER(COALESCE(p.quartile, '')) = 'Q3' THEN 'Q3'
+                            WHEN UPPER(COALESCE(p.quartile, '')) = 'Q4' THEN 'Q4'
+                            ELSE NULL
+                        END) AS top_quartile,
+                        ROUND(AVG(p.percentile)::NUMERIC, 1) AS avg_percentile
+                    FROM publications p
+                    JOIN journals j ON j.id = p.journal_id
+                    {pub_where}
+                    GROUP BY j.id, j.journal_name, j.issn
+                    ORDER BY pub_count DESC, q1_count DESC
+                    LIMIT 8;
+                    """,
+                    pub_params,
+                )
+                top_journals = [
+                    {
+                        "id": r["id"],
+                        "journal_name": r["journal_name"],
+                        "issn": r["issn"],
+                        "pub_count": r["pub_count"],
+                        "q1_count": r["q1_count"],
+                        "top_quartile": r["top_quartile"] or "-",
+                        "avg_percentile": float(r["avg_percentile"]) if r["avg_percentile"] is not None else None,
+                    }
+                    for r in cur.fetchall()
+                ]
+
+                # 8. Top internal faculty researchers (with Q1/Q2 & percentile stats)
+                res_extra_clauses = ["r.is_internal = TRUE"]
+                res_extra_params = []
+                if selected_year_ce is not None:
+                    res_extra_clauses.append("EXTRACT(YEAR FROM p.published_date) = %s")
+                    res_extra_params.append(selected_year_ce)
+                if selected_dept:
+                    res_extra_clauses.append("d.name = %s")
+                    res_extra_params.append(selected_dept)
+                cur.execute(
+                    f"""
                     SELECT
                         r.id,
                         TRIM(COALESCE(r.prefix_title, '') || ' ' || COALESCE(r.full_name_th, r.full_name_en, '')) AS name,
                         COALESCE(d.name, 'คณะวิทยาศาสตร์ประยุกต์') AS department,
-                        COUNT(DISTINCT pa.publication_id) AS publication_count
+                        COUNT(DISTINCT pa.publication_id) AS publication_count,
+                        COUNT(DISTINCT CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q1' THEN p.id END) AS q1_count,
+                        COUNT(DISTINCT CASE WHEN UPPER(COALESCE(p.quartile, '')) = 'Q2' THEN p.id END) AS q2_count,
+                        ROUND(AVG(p.percentile)::NUMERIC, 1) AS avg_percentile
                     FROM researchers r
                     JOIN publication_authors pa ON r.id = pa.researcher_id
+                    JOIN publications p ON p.id = pa.publication_id
                     LEFT JOIN departments d ON d.id = r.department_id
-                    WHERE r.is_internal = TRUE
+                    WHERE {' AND '.join(res_extra_clauses)}
                     GROUP BY r.id, r.prefix_title, r.full_name_th, r.full_name_en, d.name
-                    ORDER BY publication_count DESC
-                    LIMIT 8;
+                    ORDER BY publication_count DESC, q1_count DESC
+                    LIMIT 10;
+                    """,
+                    res_extra_params,
+                )
+                top_researchers = [
+                    {
+                        "id": r["id"],
+                        "name": r["name"],
+                        "department": r["department"],
+                        "publication_count": r["publication_count"],
+                        "q1_count": r["q1_count"],
+                        "q2_count": r["q2_count"],
+                        "avg_percentile": float(r["avg_percentile"]) if r["avg_percentile"] is not None else None,
+                    }
+                    for r in cur.fetchall()
+                ]
+
+                # 9. Projects full enrichment (supports both unfiltered trend & filtered BI views)
+                cur.execute("""
+                    SELECT
+                        p.id,
+                        p.project_code,
+                        p.title_th,
+                        p.title_en,
+                        p.project_type,
+                        p.fiscal_year,
+                        p.start_date,
+                        p.end_date,
+                        p.budget,
+                        p.status,
+                        fs.id AS funding_source_id,
+                        fs.name AS funding_source_name,
+                        fs.source_type AS funding_source_type,
+                        ir.sheet_name AS source_sheet,
+                        ir.raw_data AS source_raw_data,
+                        COALESCE(
+                            (
+                                SELECT json_agg(
+                                    json_build_object(
+                                        'id', pe.id,
+                                        'previous_end_date', pe.previous_end_date,
+                                        'requested_end_date', pe.requested_end_date,
+                                        'approved_end_date', pe.approved_end_date,
+                                        'reason', pe.reason,
+                                        'status', pe.status
+                                    ) ORDER BY pe.created_at ASC
+                                )
+                                FROM project_extensions pe
+                                WHERE pe.project_id = p.id
+                            ),
+                            '[]'::json
+                        ) AS db_extensions
+                    FROM research_projects p
+                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+                    LEFT JOIN import_rows ir ON p.source_row_id = ir.id
+                    ORDER BY p.fiscal_year DESC NULLS LAST, p.id DESC;
                 """)
-                top_researchers = [dict(r) for r in cur.fetchall()]
+                all_proj_unfiltered = [enrich_project_record(r, include_raw=False) for r in cur.fetchall()]
+
+                # Filter projects for active BI filters
+                def _proj_year_ce(proj):
+                    fy = proj.get("fiscal_year")
+                    if fy is None:
+                        return None
+                    try:
+                        y = int(fy)
+                        return (y - 543) if y > 2400 else y
+                    except (TypeError, ValueError):
+                        return None
+
+                proj_for_trend = [
+                    x for x in all_proj_unfiltered
+                    if (not selected_dept or x.get("department_name") == selected_dept)
+                ]
+                all_proj_rows = [
+                    x for x in proj_for_trend
+                    if (selected_year_ce is None or _proj_year_ce(x) == selected_year_ce)
+                ]
+
+                # Projects by year trend (last 10 years, filtered by department if selected)
+                proj_year_buckets = {}
+                for x in proj_for_trend:
+                    y_ce = _proj_year_ce(x)
+                    if y_ce is None or not (2012 <= y_ce <= 2030):
+                        continue
+                    b = proj_year_buckets.setdefault(
+                        y_ce,
+                        {
+                            "year_ce": y_ce,
+                            "year_be": y_ce + 543,
+                            "internal_count": 0,
+                            "external_count": 0,
+                            "total_count": 0,
+                            "total_budget": 0.0,
+                        },
+                    )
+                    is_ext = x.get("program_group") in {"EXT_GOV", "EXT_PRIVATE"} or x.get("funding_source_type") == "EXTERNAL"
+                    if is_ext:
+                        b["external_count"] += 1
+                    else:
+                        b["internal_count"] += 1
+                    b["total_count"] += 1
+                    if x.get("budget"):
+                        b["total_budget"] += float(x["budget"])
+                projs_by_year = [
+                    {**proj_year_buckets[y], "total_budget": round(proj_year_buckets[y]["total_budget"], 2)}
+                    for y in sorted(proj_year_buckets.keys())[-10:]
+                ]
+
+                # Aggregate project overview under active filters
+                proj_total_count = len(all_proj_rows)
+                proj_ext_rows = [
+                    x for x in all_proj_rows
+                    if x.get("program_group") in {"EXT_GOV", "EXT_PRIVATE"} or x.get("funding_source_type") == "EXTERNAL"
+                ]
+                proj_int_rows = [x for x in all_proj_rows if x not in proj_ext_rows]
+                total_budget_val = round(sum(float(x["budget"]) for x in all_proj_rows if x.get("budget")), 2)
+                internal_budget_val = round(sum(float(x["budget"]) for x in proj_int_rows if x.get("budget")), 2)
+                external_budget_val = round(sum(float(x["budget"]) for x in proj_ext_rows if x.get("budget")), 2)
+                closed_proj_count = sum(1 for x in all_proj_rows if x["status_group"] == "CLOSED")
+                closure_rate_pct = round((closed_proj_count / proj_total_count) * 100, 1) if proj_total_count else 0.0
+                avg_budget_per_project = round(total_budget_val / proj_total_count, 2) if proj_total_count else 0.0
+
+                # Build 8-Department Statistical Scorecard (combining pubs + researchers + projects!)
+                dept_proj_stats = {}
+                for x in all_proj_unfiltered:
+                    if selected_year_ce is not None and _proj_year_ce(x) != selected_year_ce:
+                        continue
+                    dn = x.get("department_name")
+                    if not dn:
+                        continue
+                    s = dept_proj_stats.setdefault(
+                        dn,
+                        {"project_count": 0, "total_budget": 0.0, "closed_project_count": 0, "overdue_project_count": 0},
+                    )
+                    s["project_count"] += 1
+                    if x.get("budget"):
+                        s["total_budget"] += float(x["budget"])
+                    if x["status_group"] == "CLOSED":
+                        s["closed_project_count"] += 1
+                    if x.get("is_overdue"):
+                        s["overdue_project_count"] += 1
+
+                department_matrix = []
+                for row in dept_pub_rows:
+                    dname = row["department"]
+                    code_match = re.search(r"\(([A-Z]+)\)$", dname)
+                    code = code_match.group(1) if code_match else dname[:4]
+                    pstats = dept_proj_stats.get(
+                        dname,
+                        {"project_count": 0, "total_budget": 0.0, "closed_project_count": 0, "overdue_project_count": 0},
+                    )
+                    p_cnt = row["count"] or 0
+                    r_cnt = row["researcher_count"] or 0
+                    q1_cnt = row["q1_count"] or 0
+                    department_matrix.append({
+                        "department": dname,
+                        "code": code,
+                        "researcher_count": r_cnt,
+                        "publication_count": p_cnt,
+                        "journal_count": row["journal_count"] or 0,
+                        "proceeding_count": row["proceeding_count"] or 0,
+                        "q1_count": q1_cnt,
+                        "q1_rate": round((q1_cnt / p_cnt) * 100, 1) if p_cnt else 0.0,
+                        "avg_percentile": float(row["avg_percentile"]) if row["avg_percentile"] is not None else None,
+                        "project_count": pstats["project_count"],
+                        "total_budget": round(pstats["total_budget"], 2),
+                        "closed_project_count": pstats["closed_project_count"],
+                        "overdue_project_count": pstats["overdue_project_count"],
+                        "pubs_per_researcher": round(p_cnt / r_cnt, 2) if r_cnt else 0.0,
+                    })
+
+                # 10. DATA.txt Pillar 1: Exact Grant Program Breakdown & Sci. Applied Grant Tracking
+                internal_order = [
+                    ("FF", "FF (Fundamental Fund)"),
+                    ("NEW", "New (นักวิจัยรุ่นใหม่)"),
+                    ("KNOW", "Know (พัฒนาองค์ความรู้ใหม่)"),
+                    ("BASIC", "Basic (วิจัยพื้นฐาน)"),
+                    ("PHD", "PHD (ดุษฎีบัณฑิต)"),
+                    ("POSTDOC", "PostDoc (หลังปริญญาเอก)"),
+                    ("SCI_APPLIED", "ทุนวิจัยคณะวิทยาศาสตร์ประยุกต์"),
+                ]
+                internal_programs = []
+                for key, label in internal_order:
+                    group_items = [x for x in all_proj_rows if x["program_group"] == key]
+                    internal_programs.append({
+                        "key": key,
+                        "label": label,
+                        "count": len(group_items),
+                        "budget": round(sum(float(x["budget"]) for x in group_items if x.get("budget")), 2),
+                        "closed_count": sum(1 for x in group_items if x["status_group"] == "CLOSED"),
+                        "extended_count": sum(1 for x in group_items if x["has_extension"] and x["status_group"] != "CLOSED"),
+                        "overdue_count": sum(1 for x in group_items if x["is_overdue"]),
+                    })
+
+                ext_gov_items = [x for x in all_proj_rows if x["program_group"] == "EXT_GOV"]
+                ext_priv_items = [
+                    x for x in all_proj_rows
+                    if x["program_group"] == "EXT_PRIVATE"
+                    and "อุตสาหกรรม" not in (x.get("funding_source_name") or "")
+                ]
+                ext_ind_items = [
+                    x for x in all_proj_rows
+                    if x["program_group"] == "EXT_PRIVATE"
+                    and "อุตสาหกรรม" in (x.get("funding_source_name") or "")
+                ]
+                external_categories = [
+                    {
+                        "key": "EXT_GOV",
+                        "label": "ภาครัฐ (Government)",
+                        "count": len(ext_gov_items),
+                        "budget": round(sum(float(x["budget"]) for x in ext_gov_items if x.get("budget")), 2),
+                    },
+                    {
+                        "key": "EXT_PRIVATE",
+                        "label": "บริษัทเอกชน (Private Company)",
+                        "count": len(ext_priv_items),
+                        "budget": round(sum(float(x["budget"]) for x in ext_priv_items if x.get("budget")), 2),
+                    },
+                    {
+                        "key": "EXT_INDUSTRY",
+                        "label": "ภาคอุตสาหกรรม (Industry)",
+                        "count": len(ext_ind_items),
+                        "budget": round(sum(float(x["budget"]) for x in ext_ind_items if x.get("budget")), 2),
+                    },
+                ]
+
+                sci_items = [x for x in all_proj_rows if x["program_group"] == "SCI_APPLIED"]
+                sci_overdue_extended = [
+                    {
+                        "id": x["id"],
+                        "project_code": x.get("project_code"),
+                        "title_th": x.get("title_th") or x.get("title_en"),
+                        "fiscal_year": (x["fiscal_year"] + 543) if (x.get("fiscal_year") and x["fiscal_year"] < 2500) else x.get("fiscal_year"),
+                        "department_name": x.get("department_name"),
+                        "status": x.get("status"),
+                        "has_extension": x.get("has_extension"),
+                        "extended_end_date_th": x.get("extended_end_date_th"),
+                        "deadline_alert_text": x.get("deadline_alert_text"),
+                        "is_overdue": x.get("is_overdue"),
+                    }
+                    for x in sci_items
+                    if x.get("has_extension") and x.get("status_group") != "CLOSED"
+                ][:6]
+
+                sci_applied_tracking = {
+                    "total": len(sci_items),
+                    "total_budget": round(sum(float(x["budget"]) for x in sci_items if x.get("budget")), 2),
+                    "closed_count": sum(1 for x in sci_items if x["status_group"] == "CLOSED"),
+                    "extended_count": sum(1 for x in sci_items if x["has_extension"] and x["status_group"] != "CLOSED"),
+                    "overdue_count": sum(1 for x in sci_items if x["is_overdue"]),
+                    "ongoing_count": sum(1 for x in sci_items if x["status_group"] != "CLOSED" and not x["has_extension"]),
+                    "highlighted_extended": sci_overdue_extended,
+                }
+
+                # Accurate overall project status breakdown synced with deadline engine
+                accurate_status_counts = {
+                    "ปิดทุนแล้ว": closed_proj_count,
+                    "ขอขยายเวลา": sum(1 for x in all_proj_rows if x["has_extension"] and x["status_group"] != "CLOSED"),
+                    "เลยกำหนดปิดทุน": sum(1 for x in all_proj_rows if x["is_overdue"] and not x["has_extension"]),
+                    "อยู่ระหว่างดำเนินโครงการ": sum(1 for x in all_proj_rows if x["status_group"] != "CLOSED" and not x["is_overdue"] and not x["has_extension"]),
+                }
+                project_status_breakdown = [
+                    {"status_group": k, "count": v}
+                    for k, v in accurate_status_counts.items()
+                    if v > 0
+                ]
+
+                # 11. DATA.txt Pillar 2: Paper_Scopus Subtypes (Article, Conference Paper, Book Chapter)
+                cur.execute(
+                    f"""
+                    SELECT
+                        COUNT(*) AS total,
+                        COUNT(CASE WHEN COALESCE(p.database_source, '') ILIKE '%%scopus%%' OR COALESCE(p.scopus_id, '') <> '' THEN 1 END) AS scopus_indexed,
+                        COUNT(CASE WHEN p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%' THEN 1 END) AS journal_total,
+                        COUNT(CASE WHEN LOWER(COALESCE(ir.raw_data->>'ประเภทบทความวารสาร', '')) = 'article' OR (p.publication_type = 'Journal Article' AND ir.raw_data->>'ประเภทบทความวารสาร' IS NULL) THEN 1 END) AS article_count,
+                        COUNT(CASE WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%' THEN 1 END) AS proceeding_total,
+                        COUNT(CASE WHEN (p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%') AND LOWER(COALESCE(ir.raw_data->>'ประเภทบทความประชุมวิชาการ', '')) NOT LIKE '%%book chapter%%' THEN 1 END) AS conference_paper_count,
+                        COUNT(CASE WHEN LOWER(COALESCE(ir.raw_data->>'ประเภทบทความประชุมวิชาการ', '')) LIKE '%%book chapter%%' OR LOWER(COALESCE(p.publication_type, '')) LIKE '%%chapter%%' THEN 1 END) AS book_chapter_count
+                    FROM publications p
+                    LEFT JOIN import_rows ir ON ir.id = p.source_row_id
+                    {pub_where};
+                    """,
+                    pub_params,
+                )
+                paper_sub = cur.fetchone()
+
+                # 12. Publishers Domestic vs International
+                cur.execute("""
+                    SELECT
+                        COUNT(*) AS total,
+                        COUNT(CASE WHEN LOWER(COALESCE(country, '')) LIKE '%%thai%%' OR COALESCE(country, '') LIKE '%%ไทย%%' THEN 1 END) AS domestic_count,
+                        COUNT(CASE WHEN COALESCE(TRIM(country), '') <> '' AND LOWER(COALESCE(country, '')) NOT LIKE '%%thai%%' AND COALESCE(country, '') NOT LIKE '%%ไทย%%' THEN 1 END) AS international_count
+                    FROM publishers;
+                """)
+                pub_origin = cur.fetchone()
 
                 total_pubs = pub_ov["total"] or 0
                 q1_count = pub_ov["q1_count"] or 0
-                q1_rate = round((q1_count / total_pubs) * 100, 1) if total_pubs > 0 else 0
+                q2_count = pub_ov["q2_count"] or 0
+                q1_q2_count = pub_ov["q1_q2_count"] or 0
+                q1_rate = round((q1_count / total_pubs) * 100, 1) if total_pubs > 0 else 0.0
+                q1_q2_rate = round((q1_q2_count / total_pubs) * 100, 1) if total_pubs > 0 else 0.0
+                intl_collab_rate = round((intl_collab_count / total_pubs) * 100, 1) if total_pubs > 0 else 0.0
+                student_grad_count = pub_ov["student_grad_count"] or 0
+                student_grad_rate = round((student_grad_count / total_pubs) * 100, 1) if total_pubs > 0 else 0.0
 
                 return jsonify({
+                    "filters": {
+                        "year": selected_year_be,
+                        "department": selected_dept or "ALL",
+                        "available_years": available_years,
+                        "available_departments": available_departments,
+                    },
                     "overview": {
                         "total_publications": total_pubs,
                         "journal_count": pub_ov["journal_count"] or 0,
                         "proceeding_count": pub_ov["proceeding_count"] or 0,
                         "q1_count": q1_count,
                         "q1_rate": q1_rate,
-                        "total_projects": proj_ov["total"] or 0,
-                        "internal_projects": proj_ov["internal_count"] or 0,
-                        "external_projects": proj_ov["external_count"] or 0,
-                        "total_budget": float(proj_ov["total_budget"] or 0),
-                        "internal_budget": float(proj_ov["internal_budget"] or 0),
-                        "external_budget": float(proj_ov["external_budget"] or 0),
+                        "q2_count": q2_count,
+                        "q1_q2_count": q1_q2_count,
+                        "q1_q2_rate": q1_q2_rate,
+                        "avg_percentile": float(pub_ov["avg_percentile"]) if pub_ov["avg_percentile"] is not None else None,
+                        "international_collab_count": intl_collab_count,
+                        "international_collab_rate": intl_collab_rate,
+                        "student_graduation_count": student_grad_count,
+                        "student_graduation_rate": student_grad_rate,
+                        "total_projects": proj_total_count,
+                        "internal_projects": len(proj_int_rows),
+                        "external_projects": len(proj_ext_rows),
+                        "closed_projects": closed_proj_count,
+                        "closure_rate_pct": closure_rate_pct,
+                        "total_budget": total_budget_val,
+                        "internal_budget": internal_budget_val,
+                        "external_budget": external_budget_val,
+                        "avg_budget_per_project": avg_budget_per_project,
                         "total_researchers": res_ov["total"] or 0,
                         "internal_researchers": res_ov["internal_count"] or 0,
                         "external_researchers": res_ov["external_count"] or 0,
                         "department_count": dept_count,
                         "journal_venue_count": journal_venue_count,
                         "publisher_count": publisher_count,
+                        "overdue_projects": sum(1 for x in all_proj_rows if x["is_overdue"]),
+                        "extended_projects": sum(1 for x in all_proj_rows if x["has_extension"] and x["status_group"] != "CLOSED"),
+                        "yoy_pub_growth": yoy_info,
                     },
+                    "data_txt": {
+                        "internal_programs": internal_programs,
+                        "external_categories": external_categories,
+                        "sci_applied_tracking": sci_applied_tracking,
+                        "paper_scopus": {
+                            "total": paper_sub["total"] or 0,
+                            "scopus_indexed": paper_sub["scopus_indexed"] or 0,
+                            "journal_total": paper_sub["journal_total"] or 0,
+                            "article_count": paper_sub["article_count"] or 0,
+                            "journal_other_count": max(0, (paper_sub["journal_total"] or 0) - (paper_sub["article_count"] or 0)),
+                            "proceeding_total": paper_sub["proceeding_total"] or 0,
+                            "conference_paper_count": paper_sub["conference_paper_count"] or 0,
+                            "book_chapter_count": paper_sub["book_chapter_count"] or 0,
+                        },
+                        "publishers": {
+                            "total": pub_origin["total"] or 0,
+                            "domestic_count": pub_origin["domestic_count"] or 0,
+                            "international_count": pub_origin["international_count"] or 0,
+                        },
+                    },
+                    "department_matrix": department_matrix,
+                    "top_journals": top_journals,
                     "publications_by_year": pubs_by_year,
                     "quartile_distribution": quartile_distribution,
                     "publications_by_department": pubs_by_department,
@@ -1796,7 +2559,7 @@ def upload_file():
                 app.config["UPLOAD_FOLDER"],
                 paths=[file_path],
             )
-            return jsonify({
+            grant_response = {
                 "success": True,
                 "message": (
                     f"นำเข้าข้อมูลสำเร็จ: เพิ่มโครงการ {grant_stats['projects']} รายการ, "
@@ -1806,7 +2569,14 @@ def upload_file():
                 "dataset_type": dataset_type,
                 "stats": grant_stats,
                 "count": grant_stats["projects"],
-            })
+            }
+            realtime_broker.publish(
+                entity="import",
+                action="uploaded",
+                summary=f"นำเข้าไฟล์ทุนวิจัยสำเร็จ (+{grant_stats['projects']} โครงการ)",
+                meta={"dataset_type": dataset_type, "projects": grant_stats["projects"]},
+            )
+            return jsonify(grant_response)
 
         # Parse Excel
         df = parse_uploaded_file(file_path, filename)
@@ -1817,6 +2587,13 @@ def upload_file():
 
         # Ingest to database
         stats = ingest_dataframe_to_db(df)
+
+        realtime_broker.publish(
+            entity="import",
+            action="uploaded",
+            summary=f"นำเข้าไฟล์ผลงานตีพิมพ์สำเร็จ (+{stats['inserted_publications']} บทความ)",
+            meta={"inserted_publications": stats["inserted_publications"]},
+        )
 
         return jsonify({
             "success": True,
@@ -1947,6 +2724,13 @@ def create_researcher():
                 new_id = cur.fetchone()["id"]
             conn.commit()
 
+        realtime_broker.publish(
+            entity="researchers",
+            action="created",
+            record_id=new_id,
+            summary=f"เพิ่มข้อมูลนักวิจัยใหม่: {name_th or name_en}",
+        )
+
         return jsonify({
             "success": True,
             "id": new_id,
@@ -1986,6 +2770,13 @@ def update_researcher(researcher_id):
                 cur.execute(query, tuple(params))
             conn.commit()
 
+        realtime_broker.publish(
+            entity="researchers",
+            action="updated",
+            record_id=researcher_id,
+            summary="อัปเดตข้อมูลนักวิจัย",
+        )
+
         return jsonify({
             "success": True,
             "id": researcher_id,
@@ -2008,6 +2799,13 @@ def delete_researcher(researcher_id):
 
                 cur.execute("DELETE FROM researchers WHERE id = %s;", (researcher_id,))
             conn.commit()
+
+        realtime_broker.publish(
+            entity="researchers",
+            action="deleted",
+            record_id=researcher_id,
+            summary="ลบข้อมูลนักวิจัยออกจากระบบ",
+        )
 
         return jsonify({
             "success": True,
@@ -2065,50 +2863,805 @@ def get_departments():
         return jsonify({"error": str(e)}), 500
 
 
+# ============================================================================
+# GRANT PROGRAM CATALOG, FUNDING SOURCES & PROJECTS APIS
+# ============================================================================
+
+GRANT_PROGRAM_CATALOG = [
+    {
+        "key": "FF",
+        "short_label": "FF (Fundamental Fund)",
+        "name_th": "ทุน Fundamental Fund (กองทุน ววน.)",
+        "name_en": "Fundamental Fund (FF)",
+        "category": "INTERNAL",
+        "what_it_does": "งบประมาณสนับสนุนงานวิจัยและนวัตกรรมตามพันธกิจหลักของมหาวิทยาลัย ภายใต้กองทุนส่งเสริมวิทยาศาสตร์ วิจัยและนวัตกรรม (ววน.) เพื่อสร้างองค์ความรู้เชิงลึก โครงสร้างพื้นฐานด้านการวิจัย และต่อยอดผลงานวิจัยสู่การใช้ประโยชน์เชิงวิชาการ เศรษฐกิจ และสังคม",
+        "who_is_eligible": "อาจารย์และนักวิจัยประจำคณะวิทยาศาสตร์ประยุกต์ มจพ.",
+        "activities": [
+            "พัฒนาโครงการวิจัยเชิงลึกและแผนงานวิจัยแบบบูรณาการตามยุทธศาสตร์ชาติ",
+            "สนับสนุนครุภัณฑ์ วัสดุวิจัย ค่าตอบแทน และการจัดทำบทความตีพิมพ์ในฐานข้อมูลนานาชาติ (Scopus / WoS)",
+            "ติดตามผลการดำเนินงานตามสัญญาและรายงานความก้าวหน้าผ่านสำนักวิจัยฯ (STRI)",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "https://research.kmutnb.ac.th/",
+        "portal_label": "ฐานข้อมูลวิจัย มจพ.",
+    },
+    {
+        "key": "SCI_APPLIED",
+        "short_label": "ทุนคณะวิทยาศาสตร์ประยุกต์",
+        "name_th": "ทุนวิจัยคณะวิทยาศาสตร์ประยุกต์ (Sci. Applied Grant)",
+        "name_en": "Faculty of Applied Science Research Grant",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนอุดหนุนการวิจัยจากเงินรายได้คณะวิทยาศาสตร์ประยุกต์ มจพ. (ครอบคลุมทุนวิจัยคณะวิทยาศาสตร์ประยุกต์และทุนนักวิจัยทั่วไป ตั้งแต่ปีงบประมาณ พ.ศ. 2555–2569) เพื่อสนับสนุนโครงการวิจัยพื้นฐาน วิจัยเชิงประยุกต์ และวิจัยเพื่อการพัฒนาของคณาจารย์ทุกภาควิชา",
+        "who_is_eligible": "คณาจารย์และบุคลากรประจำทุกภาควิชาในคณะวิทยาศาสตร์ประยุกต์ มจพ.",
+        "activities": [
+            "ยื่นข้อเสนอโครงการและประเมินผ่านระบบบริหารจัดการทุนวิจัยของคณะฯ (sci.kmutnb.ac.th/rp)",
+            "สนับสนุนงบประมาณโครงการวิจัยพื้นฐาน เชิงประยุกต์ และเพื่อการพัฒนา",
+            "ติดตามการเผยแพร่ผลงานในวารสารวิชาการ/การประชุมวิชาการ และการนำไปใช้ประโยชน์จนปิดทุน",
+        ],
+        "official_url": "http://sci.kmutnb.ac.th/rp/home",
+        "official_label": "ระบบเสนอโครงการวิจัย คณะวิทยาศาสตร์ประยุกต์",
+        "portal_url": "https://sci.kmutnb.ac.th/",
+        "portal_label": "เว็บไซต์คณะวิทยาศาสตร์ประยุกต์ มจพ.",
+    },
+    {
+        "key": "KNOW",
+        "short_label": "Know (พัฒนาองค์ความรู้ใหม่)",
+        "name_th": "ทุนพัฒนาองค์ความรู้ใหม่ (Knowledge Management)",
+        "name_en": "Knowledge Management Research Grant (Know)",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนสนับสนุนการวิจัยเพื่อพัฒนาองค์ความรู้ใหม่ นวัตกรรม และเทคโนโลยีที่ตอบสนองต่อเป้าหมายของภาคอุตสาหกรรม การยกระดับกระบวนการทำงาน และการแก้ปัญหาเชิงประยุกต์อย่างเป็นระบบ",
+        "who_is_eligible": "อาจารย์และนักวิจัย มจพ. ที่พัฒนาโครงการวิจัยเชื่อมโยงองค์ความรู้ใหม่และภาคอุตสาหกรรม",
+        "activities": [
+            "เบิกจ่ายงบประมาณเป็นงวด (งวดที่ 1–3) ตามแผนการดำเนินงานในสัญญา",
+            "สร้างต้นแบบ นวัตกรรม หรือองค์ความรู้ใหม่ที่พร้อมถ่ายทอดสู่หน่วยงาน/ภาคอุตสาหกรรม",
+            "ส่งรายงานความก้าวหน้า รายงานฉบับสมบูรณ์ และเผยแพร่ผลงานตามเงื่อนไขทุน",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "https://research.kmutnb.ac.th/",
+        "portal_label": "ฐานข้อมูลวิจัย มจพ.",
+    },
+    {
+        "key": "BASIC",
+        "short_label": "Basic (วิจัยพื้นฐาน)",
+        "name_th": "ทุนวิจัยพื้นฐาน (Basic Research)",
+        "name_en": "Basic Research Grant",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนส่งเสริมการวิจัยพื้นฐานเพื่อเพิ่มพูนองค์ความรู้ ทฤษฎี และค้นพบหลักการใหม่ทางวิทยาศาสตร์ คณิตศาสตร์ และเทคโนโลยี อันเป็นรากฐานสำคัญในการต่อยอดงานวิจัยและตีพิมพ์ในวารสารระดับนานาชาติ",
+        "who_is_eligible": "อาจารย์และนักวิจัยประจำคณะวิทยาศาสตร์ประยุกต์ มจพ.",
+        "activities": [
+            "ดำเนินการศึกษาค้นคว้าเชิงทฤษฎี การทดลอง และการสร้างแบบจำลองทางวิทยาศาสตร์",
+            "รับการจัดสรรงบประมาณและเบิกจ่ายรายงวดตามเงื่อนไขสัญญารับทุน มจพ.",
+            "ผลิตผลงานตีพิมพ์ในวารสารวิชาการระดับนานาชาติตามเกณฑ์ปิดทุน",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "https://research.kmutnb.ac.th/",
+        "portal_label": "ฐานข้อมูลวิจัย มจพ.",
+    },
+    {
+        "key": "NEW",
+        "short_label": "New (นักวิจัยรุ่นใหม่)",
+        "name_th": "ทุนนักวิจัยรุ่นใหม่ (New Researcher)",
+        "name_en": "New Researcher Grant",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนสนับสนุนอาจารย์และนักวิจัยรุ่นใหม่ที่เพิ่งเริ่มต้นเส้นทางงานวิจัยอย่างเต็มตัว เพื่อสร้างประสบการณ์การบริหารโครงการวิจัย สร้างเครือข่ายความร่วมมือ และผลิตผลงานตีพิมพ์วิชาการ",
+        "who_is_eligible": "อาจารย์บรรจุใหม่หรือผู้สำเร็จการศึกษาระดับปริญญาเอกในช่วง 2–3 ปีแรกของการปฏิบัติงาน",
+        "activities": [
+            "สนับสนุนทุนตั้งต้นในการทำวิจัยอิสระหรือวิจัยร่วมกับอาจารย์พี่เลี้ยง",
+            "ติดตามการเบิกจ่ายรายงวดและรายงานความก้าวหน้าตลอดอายุสัญญา",
+            "ส่งเสริมการตีพิมพ์บทความวิจัยในฐานข้อมูลระดับชาติและนานาชาติ",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "http://sci.kmutnb.ac.th/rp/home",
+        "portal_label": "ระบบเสนอโครงการวิจัย คณะวิทยาศาสตร์ประยุกต์",
+    },
+    {
+        "key": "POSTDOC",
+        "short_label": "PostDoc (หลังปริญญาเอก)",
+        "name_th": "ทุนนักวิจัยหลังปริญญาเอก (Postdoctoral Fellowship)",
+        "name_en": "Postdoctoral Fellowship Grant",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนสนับสนุนการดำเนินโครงการวิจัยของนักวิจัยระดับหลังปริญญาเอก (ทั้งชาวไทยและต่างชาติ) ร่วมกับอาจารย์ที่ปรึกษาคณะวิทยาศาสตร์ประยุกต์ เพื่อยกระดับคุณภาพงานวิจัยและผลงานตีพิมพ์ระดับนานาชาติ",
+        "who_is_eligible": "นักวิจัยผู้สำเร็จการศึกษาระดับปริญญาเอก ภายใต้การดูแลของอาจารย์ที่ปรึกษา มจพ.",
+        "activities": [
+            "ทำวิจัยเต็มเวลาร่วมกับกลุ่มวิจัยและอาจารย์ที่ปรึกษาในคณะวิทยาศาสตร์ประยุกต์",
+            "สร้างความร่วมมือกับนักวิจัยนานาชาติและผลิตบทความในวารสาร Scopus Q1/Q2",
+            "ติดตามสถานะสัญญาและผลงานตีพิมพ์ตามเงื่อนไขทุนหลังปริญญาเอก",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "https://research.kmutnb.ac.th/",
+        "portal_label": "ฐานข้อมูลวิจัย มจพ.",
+    },
+    {
+        "key": "PHD",
+        "short_label": "PhD (ดุษฎีบัณฑิต)",
+        "name_th": "ทุนโครงการดุษฎีบัณฑิต (Doctoral Scholarship)",
+        "name_en": "Doctoral Scholarship Grant (PhD)",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนสนับสนุนนักศึกษาระดับปริญญาเอกและอาจารย์ที่ปรึกษาในการทำวิจัยวิทยานิพนธ์เชิงลึก เพื่อผลิตดุษฎีบัณฑิตที่มีศักยภาพสูงและสร้างผลงานวิจัยที่เป็นที่ยอมรับในระดับสากล",
+        "who_is_eligible": "นักศึกษาระดับปริญญาเอกและอาจารย์ที่ปรึกษาประจำคณะวิทยาศาสตร์ประยุกต์ มจพ.",
+        "activities": [
+            "สนับสนุนการดำเนินงานวิจัยเพื่อวิทยานิพนธ์ระดับดุษฎีบัณฑิตตามสัญญา",
+            "ติดตามความก้าวหน้าการทำวิจัยและการเผยแพร่บทความวิจัยระดับนานาชาติ",
+        ],
+        "official_url": "https://stri.kmutnb.ac.th/",
+        "official_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI)",
+        "portal_url": "https://grad.kmutnb.ac.th/",
+        "portal_label": "บัณฑิตวิทยาลัย มจพ.",
+    },
+    {
+        "key": "OTHER_INTERNAL",
+        "short_label": "ทุนภายในอื่นๆ",
+        "name_th": "ทุนส่งเสริมและพัฒนานักวิจัยภายในอื่นๆ",
+        "name_en": "Other Internal Research Grants",
+        "category": "INTERNAL",
+        "what_it_does": "ทุนส่งเสริมศักยภาพนักวิจัยเฉพาะทางอื่นๆ เช่น ทุนพัฒนานักวิจัย (เมธีวิจัย สกว.) และทุนสนับสนุนนักวิจัยร่วมกับหน่วยงานวิชาการ",
+        "who_is_eligible": "คณาจารย์และนักวิจัยคณะวิทยาศาสตร์ประยุกต์ มจพ.",
+        "activities": [
+            "สนับสนุนการสร้างนักวิจัยแกนนำและโครงการวิจัยต่อเนื่อง",
+            "จัดเก็บข้อมูลและติดตามการปิดทุนร่วมกับส่วนงานวิจัยของคณะฯ",
+        ],
+        "official_url": "https://research.kmutnb.ac.th/",
+        "official_label": "ฐานข้อมูลวิจัย มจพ.",
+        "portal_url": "https://stri.kmutnb.ac.th/",
+        "portal_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ.",
+    },
+    {
+        "key": "EXT_GOV",
+        "short_label": "ทุนภายนอก ภาครัฐ",
+        "name_th": "ทุนวิจัยภายนอก — หน่วยงานภาครัฐ (Government)",
+        "name_en": "External Government Research Grants",
+        "category": "EXTERNAL",
+        "what_it_does": "งบประมาณวิจัยและงานบริการวิชาการที่คณาจารย์ได้รับโดยตรงจากหน่วยงานภาครัฐและองค์การมหาชนภายนอกมหาวิทยาลัย เช่น วช., บพข., สป.อว., สสน., สพธอ., สศส., สคช., กรมประชาสัมพันธ์ และสำนักงานอัยการสูงสุด",
+        "who_is_eligible": "คณาจารย์และคณะผู้วิจัยที่ยื่นข้อเสนอผ่านสำนักวิจัยฯ (STRI) หรืออุทยานเทคโนโลยี (Technopark)",
+        "activities": [
+            "ดำเนินโครงการวิจัยระดับประเทศ โครงการเพิ่มขีดความสามารถในการแข่งขัน และงานจ้างที่ปรึกษาภาครัฐ",
+            "ประสานงานทำสัญญาและบริหารงบประมาณผ่าน STRI หรือ Technopark มจพ.",
+            "ส่งมอบผลงานวิจัย ต้นแบบ หรือรายงานการตรวจสอบตามข้อกำหนดของหน่วยงานผู้ให้ทุน",
+        ],
+        "official_url": "https://nriis.go.th/",
+        "official_label": "ระบบข้อมูลสารสนเทศวิจัยและนวัตกรรมแห่งชาติ (NRIIS)",
+        "portal_url": "https://stri.kmutnb.ac.th/",
+        "portal_label": "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ.",
+    },
+    {
+        "key": "EXT_PRIVATE",
+        "short_label": "ทุนภายนอก เอกชน/อุตสาหกรรม",
+        "name_th": "ทุนวิจัยภายนอก — บริษัทเอกชนและภาคอุตสาหกรรม",
+        "name_en": "External Private & Industry Research Grants",
+        "category": "EXTERNAL",
+        "what_it_does": "ทุนสนับสนุนการวิจัย พัฒนาเทคโนโลยี ทดสอบมาตรฐานผลิตภัณฑ์ และสร้างนวัตกรรมร่วมกับบริษัทเอกชนและภาคอุตสาหกรรม เพื่อนำองค์ความรู้ทางวิทยาศาสตร์ไปใช้ประโยชน์เชิงพาณิชย์",
+        "who_is_eligible": "คณาจารย์และทีมวิจัยที่ร่วมพัฒนาโจทย์วิจัยกับสถานประกอบการเอกชนและภาคอุตสาหกรรม",
+        "activities": [
+            "วิจัยและพัฒนาเทคโนโลยีหรือทดสอบประสิทธิภาพผลิตภัณฑ์ตามมาตรฐานสากลร่วมกับภาคเอกชน",
+            "ถ่ายทอดเทคโนโลยีและต่อยอดผลงานวิจัยสู่ภาคอุตสาหกรรมและเชิงพาณิชย์",
+        ],
+        "official_url": "https://technopark.kmutnb.ac.th/",
+        "official_label": "อุทยานเทคโนโลยี มจพ. (Technopark)",
+        "portal_url": "https://research.kmutnb.ac.th/",
+        "portal_label": "ฐานข้อมูลวิจัย มจพ.",
+    },
+]
+
+GRANT_PROGRAM_MAP = {item["key"]: item for item in GRANT_PROGRAM_CATALOG}
+
+EXTERNAL_AGENCY_DIRECTORY = [
+    ("สำนักงานการวิจัยแห่งชาติ", "https://www.nrct.go.th/", "หน่วยงานหลักในการให้ทุนวิจัยและนวัตกรรมแห่งชาติ (วช.) ภายใต้กระทรวง อว."),
+    ("วช.", "https://www.nrct.go.th/", "สำนักงานการวิจัยแห่งชาติ (วช.) สนับสนุนทุนวิจัยและนวัตกรรมระดับประเทศ"),
+    ("บพข.", "https://pmuc.or.th/", "หน่วยบริหารและจัดการทุนด้านการเพิ่มความสามารถในการแข่งขันของประเทศ (บพข.) สนับสนุนงานวิจัยต่อยอดอุตสาหกรรมและเชิงพาณิชย์"),
+    ("เพิ่มความสามารถในการแข่งขัน", "https://pmuc.or.th/", "หน่วยบริหารและจัดการทุนด้านการเพิ่มความสามารถในการแข่งขันของประเทศ (บพข.)"),
+    ("สำนักงานปลัดกระทรวงการอุดมศึกษา", "https://www.mhesi.go.th/", "สำนักงานปลัดกระทรวง อว. สนับสนุนโครงการวิจัยและพัฒนากำลังคนด้านอุดมศึกษาและวิทยาศาสตร์"),
+    ("สารสนเทศทรัพยากรน้ำ", "https://www.hii.or.th/", "สถาบันสารสนเทศทรัพยากรน้ำ (องค์การมหาชน) สนับสนุนงานวิจัยและแบบจำลองด้านการบริหารจัดการน้ำและอุทกภัย"),
+    ("เศรษฐกิจสร้างสรรค์", "https://www.cea.or.th/", "สำนักงานส่งเสริมเศรษฐกิจสร้างสรรค์ (องค์การมหาชน) สนับสนุนโครงการพัฒนาระบบและเทคโนโลยีสารสนเทศ"),
+    ("ธุรกรรมทางอิเล็กทรอนิกส์", "https://www.etda.or.th/", "สำนักงานพัฒนาธุรกรรมทางอิเล็กทรอนิกส์ (ETDA) สนับสนุนงานตรวจสอบและยกระดับมาตรฐานความมั่นคงปลอดภัยสารสนเทศ"),
+    ("คุณวุฒิวิชาชีพ", "https://www.tpqi.go.th/", "สถาบันคุณวุฒิวิชาชีพ (องค์การมหาชน) สนับสนุนโครงการพัฒนามาตรฐานอาชีพและระบบสารสนเทศ"),
+    ("กรมประชาสัมพันธ์", "https://www.prd.go.th/", "หน่วยงานภาครัฐที่สนับสนุนงานบริการวิชาการและการพัฒนาความมั่นคงปลอดภัยระบบสารสนเทศ"),
+    ("สำนักงานอัยการสูงสุด", "https://www.ago.go.th/", "หน่วยงานภาครัฐที่สนับสนุนงานวิจัยและบริการวิชาการด้านเทคโนโลยีสารสนเทศ"),
+    ("นำวิวัฒน์", "https://www.namwiwat.com/", "บริษัท นำวิวัฒน์ เมดิคอล คอร์ปอเรชั่น จำกัด (มหาชน) ผู้ผลิตเครื่องมือแพทย์ สนับสนุนงานวิจัยและทดสอบมาตรฐานเครื่องมือแพทย์"),
+    ("คณะวิทยาศาสตร์ประยุกต์", "http://sci.kmutnb.ac.th/rp/home", "ระบบบริหารจัดการทุนวิจัย คณะวิทยาศาสตร์ประยุกต์ มจพ."),
+    ("ทุนนักวิจัยทั่วไป", "http://sci.kmutnb.ac.th/rp/home", "ทุนอุดหนุนวิจัยจากเงินรายได้คณะวิทยาศาสตร์ประยุกต์ สำหรับคณาจารย์และนักวิจัยทั่วไป"),
+    ("ทุนนักวิจัยรุ่นใหม่", "https://stri.kmutnb.ac.th/", "ทุนอุดหนุนวิจัยสำหรับนักวิจัยรุ่นใหม่ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"),
+    ("องค์ความรู้ใหม่", "https://stri.kmutnb.ac.th/", "ทุนสนับสนุนการวิจัยเพื่อพัฒนาองค์ความรู้ใหม่ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"),
+    ("ทุนวิจัยภายใน มจพ.", "https://stri.kmutnb.ac.th/", "สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี มจพ. (STRI) ผู้บริหารทุนวิจัยภายในมหาวิทยาลัย"),
+]
+
+
+def resolve_agency_metadata(agency_name, program_key):
+    text = (agency_name or "").strip()
+    for keyword, url, desc in EXTERNAL_AGENCY_DIRECTORY:
+        if keyword in text:
+            return {"official_url": url, "description": desc}
+    prog = GRANT_PROGRAM_MAP.get(program_key) or GRANT_PROGRAM_MAP["OTHER_INTERNAL"]
+    return {"official_url": prog["official_url"], "description": prog["what_it_does"]}
+
+
+def classify_project_program(project_code, funding_source_name, funding_source_type, project_type, source_sheet):
+    code_upper = (project_code or "").strip().upper()
+    sheet_upper = (source_sheet or "").strip().upper()
+    fs_text = (funding_source_name or "").strip()
+    is_ext = (funding_source_type or "").upper() == "EXTERNAL" or (project_type or "").lower() == "external_grant"
+
+    if is_ext:
+        if "องค์การมหาชน" in fs_text:
+            return "EXT_GOV"
+        if any(tok in fs_text for tok in ("บริษัท", "จำกัด", "บมจ.", "ห้างหุ้นส่วน", "เอกชน", "อุตสาหกรรม")):
+            return "EXT_PRIVATE"
+        return "EXT_GOV"
+
+    if "-FF-" in code_upper or sheet_upper.startswith("FF-"):
+        return "FF"
+    if "-POST" in code_upper or "POSTDOC" in code_upper or "POST-DOC" in sheet_upper or "POSTDOC" in sheet_upper:
+        return "POSTDOC"
+    if "-PHD-" in code_upper or sheet_upper.startswith("PHD-"):
+        return "PHD"
+    if "-KNOW-" in code_upper or sheet_upper.startswith("KNOW-") or "องค์ความรู้ใหม่" in fs_text:
+        return "KNOW"
+    if "-BASIC-" in code_upper or sheet_upper.startswith("BASIC-"):
+        return "BASIC"
+    if "-NEW-" in code_upper or sheet_upper.startswith("NEW-") or "นักวิจัยรุ่นใหม่" in fs_text:
+        return "NEW"
+    if (
+        "SCI" in code_upper
+        or "คณะวิทยาศาสตร์ประยุกต์" in fs_text
+        or "นักวิจัยทั่วไป" in fs_text
+        or re.match(r"^25[56]\d$", sheet_upper)
+    ):
+        return "SCI_APPLIED"
+    return "OTHER_INTERNAL"
+
+
+def _first_raw_value(raw_data, keys):
+    if not isinstance(raw_data, dict):
+        return None
+    for key in keys:
+        if key in raw_data and raw_data[key] is not None:
+            val = str(raw_data[key]).strip()
+            if val and val.lower() not in {"nan", "none", "-", "null"}:
+                return val
+    return None
+
+
+def _extract_installments(raw_data):
+    if not isinstance(raw_data, dict):
+        return []
+    items = []
+    for idx in (1, 2, 3, 4):
+        key = f"งวดที่ {idx}"
+        val = _first_raw_value(raw_data, [key])
+        if val:
+            items.append({"label": key, "value": val})
+    return items
+
+
+THAI_MONTH_MAP = {
+    "มกราคม": 1, "ม.ค.": 1, "มค.": 1, "มค": 1,
+    "กุมภาพันธ์": 2, "ก.พ.": 2, "กพ.": 2, "กพ": 2,
+    "มีนาคม": 3, "มี.ค.": 3, "มีค.": 3, "มีค": 3,
+    "เมษายน": 4, "เม.ย.": 4, "เมย.": 4, "เมย": 4,
+    "พฤษภาคม": 5, "พ.ค.": 5, "พค.": 5, "พค": 5,
+    "มิถุนายน": 6, "มิ.ย.": 6, "มิย.": 6, "มิย": 6,
+    "กรกฎาคม": 7, "ก.ค.": 7, "กค.": 7, "กค": 7,
+    "สิงหาคม": 8, "ส.ค.": 8, "สค.": 8, "สค": 8,
+    "กันยายน": 9, "ก.ย.": 9, "กย.": 9, "กย": 9,
+    "ตุลาคม": 10, "ต.ค.": 10, "ตค.": 10, "ตค": 10,
+    "พฤศจิกายน": 11, "พ.ย.": 11, "พย.": 11, "พย": 11,
+    "ธันวาคม": 12, "ธ.ค.": 12, "ธค.": 12, "ธค": 12,
+}
+
+
+def _last_day_of_month(year_ad, month):
+    if month == 12:
+        return datetime.date(year_ad, 12, 31)
+    return datetime.date(year_ad, month + 1, 1) - datetime.timedelta(days=1)
+
+
+def _normalize_thai_year(year_num):
+    if year_num < 100:
+        return (2500 + year_num) - 543
+    if year_num >= 2400:
+        return year_num - 543
+    return year_num
+
+
+def format_ddmmyyyy_be(date_obj):
+    if not date_obj:
+        return None
+    if isinstance(date_obj, str):
+        try:
+            date_obj = datetime.date.fromisoformat(date_obj[:10])
+        except ValueError:
+            return date_obj
+    return f"{date_obj.day:02d}/{date_obj.month:02d}/{date_obj.year + 543}"
+
+
+def parse_thai_dates_in_text(text):
+    """Extract chronological list of datetime.date values found in Thai text (e.g. '30 มีค. 68', 'ธันวาคม 2567', '30/09/2569')."""
+    if not text:
+        return []
+    found = []
+    # 1. Numeric DD/MM/YYYY or DD/MM/YY
+    for m in re.finditer(r"(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{2,4})", text):
+        d, mo, y = int(m.group(1)), int(m.group(2)), _normalize_thai_year(int(m.group(3)))
+        if 1 <= mo <= 12 and 1990 <= y <= 2100:
+            try:
+                found.append((m.start(), datetime.date(y, mo, min(d, _last_day_of_month(y, mo).day))))
+            except ValueError:
+                pass
+
+    # 2. Thai month with optional day: "(DD) (ThaiMonth) (YY or YYYY)"
+    month_pattern = "|".join(sorted((re.escape(k) for k in THAI_MONTH_MAP.keys()), key=len, reverse=True))
+    regex = re.compile(rf"(?:(\d{{1,2}})\s+)?({month_pattern})\s*\.?\s*(\d{{2,4}})")
+    for m in regex.finditer(text):
+        day_str, month_tok, year_str = m.group(1), m.group(2), m.group(3)
+        mo = THAI_MONTH_MAP.get(month_tok) or THAI_MONTH_MAP.get(month_tok.rstrip("."))
+        if not mo:
+            continue
+        y = _normalize_thai_year(int(year_str))
+        if not (1990 <= y <= 2100):
+            continue
+        try:
+            if day_str:
+                d = min(int(day_str), _last_day_of_month(y, mo).day)
+                dt = datetime.date(y, mo, d)
+            else:
+                dt = _last_day_of_month(y, mo)
+            found.append((m.start(), dt))
+        except ValueError:
+            pass
+
+    found.sort(key=lambda pair: pair[0])
+    return [dt for _, dt in found]
+
+
+def extract_excel_extension_info(status_text, remarks_text):
+    """Detect real grant extensions recorded in Excel status/remarks columns (never project title)."""
+    combined_sources = [s for s in (status_text, remarks_text) if s]
+    for src in combined_sources:
+        if any(kw in src for kw in ("ขยาย", "ต่อเวลา")):
+            dates = parse_thai_dates_in_text(src)
+            ext_end = dates[-1] if dates else None
+            return {
+                "has_excel_extension": True,
+                "extended_end_date": ext_end,
+                "extension_note": src.strip(),
+            }
+    return {
+        "has_excel_extension": False,
+        "extended_end_date": None,
+        "extension_note": None,
+    }
+
+
+def normalize_project_status_group(status, raw_data, db_extensions=None):
+    status_text = (status or "").strip()
+    lower = status_text.lower()
+    remarks_text = _first_raw_value(raw_data, ["หมายเหตุ", "การดำเนินการ"]) or ""
+    closed_date = _first_raw_value(raw_data, ["วันที่ปิดทุน"])
+    excel_ext = extract_excel_extension_info(status_text, remarks_text)
+    has_ext = excel_ext["has_excel_extension"] or bool(db_extensions)
+
+    # Explicit "ยังไม่ปิดทุน" or "ขยายเวลา" in status always takes precedence over memo numbers in วันที่ปิดทุน
+    if "ยังไม่ปิดทุน" in lower or "ขยายเวลา" in lower:
+        return "EXTENDED" if has_ext else "ONGOING"
+    if lower == "คืนทุน":
+        return "CLOSED"
+    # "สิ้นสุดสัญญา" (Contract End Date) is NOT "ปิดทุน" (Closed Grant).
+    if any(tok in lower for tok in ("ปิดทุน", "ปิดโครงการ", "เสร็จสิ้น")) or closed_date:
+        return "CLOSED"
+    if has_ext:
+        return "EXTENDED"
+    return "ONGOING"
+
+
+def compute_project_deadline_info(item, raw_data, status_group, db_extensions=None):
+    """
+    Compute KMUTNB contract timeline (1 Oct -> 30 Sep default or explicit Excel dates),
+    extension history (Excel + project_extensions table), and overdue alert message:
+      'ต้องปฏิบัติแล้วเสร็จภายใน DD/MM/25XX (เลยกำหนด)'
+    """
+    db_extensions = db_extensions or []
+    status_text = (item.get("status") or "").strip()
+    remarks_text = _first_raw_value(raw_data, ["หมายเหตุ", "การดำเนินการ"]) or ""
+    excel_ext = extract_excel_extension_info(status_text, remarks_text)
+
+    # 1. Base contract start & end dates
+    start_dt = item.get("start_date")
+    end_dt = item.get("end_date")
+    if isinstance(start_dt, str):
+        try:
+            start_dt = datetime.date.fromisoformat(start_dt[:10])
+        except ValueError:
+            start_dt = None
+    if isinstance(end_dt, str):
+        try:
+            end_dt = datetime.date.fromisoformat(end_dt[:10])
+        except ValueError:
+            end_dt = None
+
+    fy = item.get("fiscal_year")
+    fy_ad = (fy - 543) if (fy and fy > 2500) else fy
+    if not fy_ad and item.get("project_code"):
+        m = re.search(r"(?:^|-)(\d{2})(?:-|$)", str(item["project_code"]))
+        if m:
+            two = int(m.group(1))
+            if 55 <= two <= 75:
+                fy_ad = (2500 + two) - 543
+
+    if start_dt or end_dt:
+        contract_dates_source = "EXCEL"
+        contract_start_dt = start_dt or (datetime.date(fy_ad - 1, 10, 1) if fy_ad else None)
+        contract_end_dt = end_dt or (datetime.date(fy_ad, 9, 30) if fy_ad else None)
+    elif fy_ad:
+        contract_dates_source = "FISCAL_YEAR_DEFAULT"
+        contract_start_dt = datetime.date(fy_ad - 1, 10, 1)
+        contract_end_dt = datetime.date(fy_ad, 9, 30)
+    else:
+        contract_dates_source = "UNKNOWN"
+        contract_start_dt = None
+        contract_end_dt = None
+
+    # 2. Build unified extension timeline (Excel + DB records)
+    extensions_list = []
+    if excel_ext["has_excel_extension"]:
+        extensions_list.append({
+            "source": "EXCEL",
+            "previous_end_date": contract_end_dt.isoformat() if contract_end_dt else None,
+            "approved_end_date": excel_ext["extended_end_date"].isoformat() if excel_ext["extended_end_date"] else None,
+            "approved_end_date_th": format_ddmmyyyy_be(excel_ext["extended_end_date"]),
+            "reason": excel_ext["extension_note"],
+            "status": "บันทึกขยายเวลาจากทะเบียน Excel",
+        })
+
+    latest_db_ext_dt = None
+    latest_db_reason = None
+    for ext in db_extensions:
+        eff = ext.get("approved_end_date") or ext.get("requested_end_date")
+        eff_dt = None
+        if isinstance(eff, datetime.date):
+            eff_dt = eff
+        elif isinstance(eff, str):
+            try:
+                eff_dt = datetime.date.fromisoformat(eff[:10])
+            except ValueError:
+                eff_dt = None
+        if eff_dt and (latest_db_ext_dt is None or eff_dt > latest_db_ext_dt):
+            latest_db_ext_dt = eff_dt
+            latest_db_reason = ext.get("reason")
+        extensions_list.append({
+            "id": ext.get("id"),
+            "source": "SYSTEM",
+            "previous_end_date": ext.get("previous_end_date").isoformat() if hasattr(ext.get("previous_end_date"), "isoformat") else ext.get("previous_end_date"),
+            "requested_end_date": ext.get("requested_end_date").isoformat() if hasattr(ext.get("requested_end_date"), "isoformat") else ext.get("requested_end_date"),
+            "approved_end_date": eff_dt.isoformat() if eff_dt else None,
+            "approved_end_date_th": format_ddmmyyyy_be(eff_dt),
+            "reason": ext.get("reason") or "ขอขยายระยะเวลาดำเนินโครงการ",
+            "status": ext.get("status") or "อนุมัติขยายเวลา",
+            "created_at": ext.get("created_at").isoformat() if hasattr(ext.get("created_at"), "isoformat") else ext.get("created_at"),
+        })
+
+    has_extension = len(extensions_list) > 0
+    extended_end_dt = latest_db_ext_dt or excel_ext["extended_end_date"]
+    extension_note = latest_db_reason or excel_ext["extension_note"]
+
+    # 3. Effective deadline & KMUTNB alert formatting
+    effective_deadline_dt = extended_end_dt or contract_end_dt
+    today = datetime.date.today()
+    is_overdue = False
+    overdue_days = 0
+    deadline_alert_level = "NORMAL"
+    deadline_alert_text = None
+
+    if status_group == "CLOSED":
+        deadline_alert_level = "CLOSED"
+    elif effective_deadline_dt:
+        days_diff = (effective_deadline_dt - today).days
+        ddmmyyyy = format_ddmmyyyy_be(effective_deadline_dt)
+        if days_diff < 0:
+            is_overdue = True
+            overdue_days = abs(days_diff)
+            deadline_alert_level = "OVERDUE_EXTENDED" if has_extension else "OVERDUE"
+            deadline_alert_text = f"ต้องปฏิบัติแล้วเสร็จภายใน {ddmmyyyy} (เลยกำหนด)"
+        elif has_extension:
+            deadline_alert_level = "EXTENDED_ACTIVE"
+            deadline_alert_text = f"ต้องปฏิบัติแล้วเสร็จภายใน {ddmmyyyy} (อยู่ระหว่างขยายเวลา)"
+        elif days_diff <= 90:
+            deadline_alert_level = "DUE_SOON"
+            deadline_alert_text = f"ต้องปฏิบัติแล้วเสร็จภายใน {ddmmyyyy} (ใกล้ครบกำหนด)"
+
+    return {
+        "contract_start_date": contract_start_dt.isoformat() if contract_start_dt else None,
+        "contract_end_date": contract_end_dt.isoformat() if contract_end_dt else None,
+        "contract_start_date_th": format_ddmmyyyy_be(contract_start_dt),
+        "contract_end_date_th": format_ddmmyyyy_be(contract_end_dt),
+        "contract_dates_source": contract_dates_source,
+        "has_extension": has_extension,
+        "extended_end_date": extended_end_dt.isoformat() if extended_end_dt else None,
+        "extended_end_date_th": format_ddmmyyyy_be(extended_end_dt),
+        "extension_note": extension_note,
+        "extensions": extensions_list,
+        "effective_deadline": effective_deadline_dt.isoformat() if effective_deadline_dt else None,
+        "effective_deadline_th": format_ddmmyyyy_be(effective_deadline_dt),
+        "is_overdue": is_overdue,
+        "overdue_days": overdue_days,
+        "deadline_alert_level": deadline_alert_level,
+        "deadline_alert_text": deadline_alert_text,
+    }
+
+
+def enrich_project_record(row, include_raw=False):
+    item = dict(row)
+    raw_data = item.get("source_raw_data") if isinstance(item.get("source_raw_data"), dict) else {}
+    db_extensions = item.get("db_extensions") or []
+    program_key = classify_project_program(
+        item.get("project_code"),
+        item.get("funding_source_name"),
+        item.get("funding_source_type"),
+        item.get("project_type"),
+        item.get("source_sheet"),
+    )
+    prog_meta = GRANT_PROGRAM_MAP.get(program_key, GRANT_PROGRAM_MAP["OTHER_INTERNAL"])
+    agency_meta = resolve_agency_metadata(item.get("funding_source_name"), program_key)
+
+    # Extract key human-important fields from raw Excel provenance
+    researchers = item.get("researchers") or []
+    dept_from_researcher = next((r.get("department_name") for r in researchers if r.get("department_name")), None)
+    raw_dept = _first_raw_value(raw_data, ["ภาควิชา", "สังกัดหน่วยงานย่อยของนักวิจัย (ตอนเสนอขอ)", "ส่วนงาน", "คณะ/วิทยาลัย"])
+    department_name = normalize_department(dept_from_researcher) or normalize_department(raw_dept) or dept_from_researcher or raw_dept
+    research_category = _first_raw_value(raw_data, ["ประเภทงานวิจัย", "ประเภททุน", "ภาครัฐ/เอกชน"])
+    closed_date = _first_raw_value(raw_data, ["วันที่ปิดทุน"])
+    coordinating_agency = _first_raw_value(raw_data, ["หน่วยงานที่ผ่านเรื่อง"])
+    utilization = _first_raw_value(raw_data, ["นำไปใช้ประโยชน์"])
+    remarks = _first_raw_value(raw_data, ["หมายเหตุ", "การดำเนินการ", "ทำสัญญา"])
+    advisor_name = _first_raw_value(raw_data, ["ชื่ออาจารย์ที่ปรึกษา", "ชื่ออาจารย์ที่ปรึกษา (ภาษาไทย)"])
+    fellow_name = _first_raw_value(raw_data, ["ชื่อนักศึกษาผู้รับทุน", "ชื่อนักวิจัยผู้รับทุน"])
+    nationality = _first_raw_value(raw_data, ["Nationality"])
+    installments = _extract_installments(raw_data)
+
+    pub_parts = []
+    for k in ("ตีพิมพ์", "ตีพิมพ์ ในวารสาร", "นำผลงานไปเสนอ", "ฐานข้อมูล", "จำนวนบทความ"):
+        v = _first_raw_value(raw_data, [k])
+        if v and v not in pub_parts:
+            pub_parts.append(f"{k}: {v}" if k == "จำนวนบทความ" else v)
+    publication_output = " • ".join(pub_parts) if pub_parts else None
+
+    status_group = normalize_project_status_group(item.get("status"), raw_data, db_extensions)
+    # Don't show extension approval memo in วันที่ปิดทุน as a "closed_date" if project is not closed
+    if status_group != "CLOSED":
+        closed_date = None
+
+    deadline_info = compute_project_deadline_info(item, raw_data, status_group, db_extensions)
+
+    if item.get("budget") is not None:
+        item["budget"] = str(item["budget"])
+    for date_col in ("start_date", "end_date", "created_at", "updated_at"):
+        if item.get(date_col) is not None and hasattr(item[date_col], "isoformat"):
+            item[date_col] = item[date_col].isoformat()
+
+    item.pop("db_extensions", None)
+    item.update({
+        "program_group": program_key,
+        "program_label": prog_meta["short_label"],
+        "program_name_th": prog_meta["name_th"],
+        "program_summary": prog_meta["what_it_does"],
+        "program_url": prog_meta["official_url"],
+        "program_portal_url": prog_meta["portal_url"],
+        "agency_url": agency_meta["official_url"],
+        "agency_description": agency_meta["description"],
+        "department_name": department_name,
+        "research_category": research_category,
+        "closed_date": closed_date,
+        "coordinating_agency": coordinating_agency,
+        "publication_output": publication_output,
+        "utilization": utilization,
+        "installments": installments,
+        "advisor_name": advisor_name,
+        "fellow_name": fellow_name,
+        "nationality": nationality,
+        "remarks": remarks,
+        "status_group": status_group,
+        **deadline_info,
+    })
+    if not include_raw:
+        item.pop("source_raw_data", None)
+    return item
+
+
+@app.route("/api/funding-sources", methods=["GET"])
+def get_funding_sources_catalog():
+    """Return canonical grant programs & funding agencies with live project/budget totals and official links."""
+    try:
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        p.id,
+                        p.project_code,
+                        p.project_type,
+                        p.fiscal_year,
+                        p.budget,
+                        p.status,
+                        fs.id AS funding_source_id,
+                        fs.name AS funding_source_name,
+                        fs.source_type AS funding_source_type,
+                        ir.sheet_name AS source_sheet,
+                        ir.raw_data AS source_raw_data,
+                        COALESCE(
+                            (
+                                SELECT json_agg(
+                                    json_build_object(
+                                        'id', pe.id,
+                                        'approved_end_date', pe.approved_end_date,
+                                        'requested_end_date', pe.requested_end_date,
+                                        'reason', pe.reason,
+                                        'status', pe.status
+                                    ) ORDER BY pe.created_at ASC
+                                )
+                                FROM project_extensions pe
+                                WHERE pe.project_id = p.id
+                            ),
+                            '[]'::json
+                        ) AS db_extensions
+                    FROM research_projects p
+                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+                    LEFT JOIN import_rows ir ON p.source_row_id = ir.id
+                    """
+                )
+                rows = cur.fetchall()
+
+        program_stats = {
+            item["key"]: {
+                **item,
+                "project_count": 0,
+                "total_budget": 0.0,
+                "closed_count": 0,
+                "ongoing_count": 0,
+                "extended_count": 0,
+                "year_min": None,
+                "year_max": None,
+            }
+            for item in GRANT_PROGRAM_CATALOG
+        }
+        agency_stats = {}
+        available_years_be = set()
+
+        for row in rows:
+            prog_key = classify_project_program(
+                row.get("project_code"),
+                row.get("funding_source_name"),
+                row.get("funding_source_type"),
+                row.get("project_type"),
+                row.get("source_sheet"),
+            )
+            st_group = normalize_project_status_group(
+                row.get("status"), row.get("source_raw_data"), row.get("db_extensions")
+            )
+            budget_val = float(row["budget"]) if row.get("budget") is not None else 0.0
+            fy = row.get("fiscal_year")
+            fy_be = (fy + 543) if (fy and fy < 2500) else fy
+            if fy_be:
+                available_years_be.add(fy_be)
+
+            ps = program_stats[prog_key]
+            ps["project_count"] += 1
+            ps["total_budget"] += budget_val
+            if st_group == "CLOSED":
+                ps["closed_count"] += 1
+            elif st_group == "EXTENDED":
+                ps["extended_count"] += 1
+            else:
+                ps["ongoing_count"] += 1
+            if fy_be:
+                ps["year_min"] = fy_be if ps["year_min"] is None else min(ps["year_min"], fy_be)
+                ps["year_max"] = fy_be if ps["year_max"] is None else max(ps["year_max"], fy_be)
+
+            fs_id = row.get("funding_source_id")
+            fs_name = row.get("funding_source_name")
+            if fs_id and fs_name:
+                if fs_id not in agency_stats:
+                    agency_meta = resolve_agency_metadata(fs_name, prog_key)
+                    agency_stats[fs_id] = {
+                        "id": fs_id,
+                        "name": fs_name,
+                        "source_type": row.get("funding_source_type") or "INTERNAL",
+                        "program_group": prog_key,
+                        "project_count": 0,
+                        "total_budget": 0.0,
+                        "official_url": agency_meta["official_url"],
+                        "description": agency_meta["description"],
+                    }
+                agency_stats[fs_id]["project_count"] += 1
+                agency_stats[fs_id]["total_budget"] += budget_val
+
+        programs_out = [
+            {**ps, "total_budget": round(ps["total_budget"], 2)}
+            for ps in program_stats.values()
+            if ps["project_count"] > 0
+        ]
+        agencies_out = sorted(
+            [{**a, "total_budget": round(a["total_budget"], 2)} for a in agency_stats.values()],
+            key=lambda x: (-x["project_count"], -x["total_budget"]),
+        )
+        return jsonify({
+            "programs": programs_out,
+            "agencies": agencies_out,
+            "available_years": sorted(available_years_be, reverse=True),
+        })
+    except Exception as e:
+        logger.error(f"Error fetching funding sources catalog: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route("/api/projects", methods=["GET"])
 def get_projects():
-    """Get research projects with filtering, pagination, and leader info."""
+    """Get research projects with accurate filtering, researcher search, pagination, extension & overdue alerts."""
     try:
         q = request.args.get("q", "").strip()
         year = request.args.get("year", "").strip()
         status = request.args.get("status", "").strip()
+        status_group = request.args.get("status_group", "").strip().upper()
         source_type = request.args.get("source_type", "").strip()
-        limit = min(int(request.args.get("limit", 50)), 200)
-        offset = int(request.args.get("offset", 0))
+        program_group = request.args.get("program_group", "").strip().upper()
+        funding_source_id = request.args.get("funding_source_id", "").strip()
+        limit = min(int(request.args.get("limit", 20)), 200)
+        offset = max(int(request.args.get("offset", 0)), 0)
 
         where_clauses = ["1=1"]
         params = []
 
         if q:
-            where_clauses.append("(p.title_th ILIKE %s OR p.title_en ILIKE %s OR p.project_code ILIKE %s OR fs.name ILIKE %s)")
+            where_clauses.append(
+                """(
+                    p.title_th ILIKE %s
+                    OR p.title_en ILIKE %s
+                    OR p.project_code ILIKE %s
+                    OR fs.name ILIKE %s
+                    OR EXISTS (
+                        SELECT 1 FROM project_researchers pr_q
+                        JOIN researchers r_q ON pr_q.researcher_id = r_q.id
+                        LEFT JOIN departments d_q ON r_q.department_id = d_q.id
+                        WHERE pr_q.project_id = p.id
+                        AND (
+                            r_q.full_name_th ILIKE %s
+                            OR r_q.full_name_en ILIKE %s
+                            OR d_q.name ILIKE %s
+                        )
+                    )
+                    OR COALESCE(ir.raw_data::text, '') ILIKE %s
+                )"""
+            )
             wildcard = f"%{q}%"
-            params.extend([wildcard, wildcard, wildcard, wildcard])
+            params.extend([wildcard] * 8)
 
         if year:
-            where_clauses.append("p.fiscal_year = %s")
-            params.append(int(year))
+            try:
+                y_int = int(year)
+                y_ad = y_int - 543 if y_int > 2500 else y_int
+                where_clauses.append("p.fiscal_year = %s")
+                params.append(y_ad)
+            except ValueError:
+                pass
 
         if status:
             where_clauses.append("p.status ILIKE %s")
             params.append(f"%{status}%")
 
-        if source_type:
+        if source_type and source_type.upper() != "ALL":
             where_clauses.append("fs.source_type ILIKE %s")
             params.append(f"%{source_type}%")
+
+        if funding_source_id and funding_source_id.isdigit():
+            where_clauses.append("p.funding_source_id = %s")
+            params.append(int(funding_source_id))
 
         where_sql = " AND ".join(where_clauses)
 
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
-                count_query = f"""
-                    SELECT COUNT(*) as total
-                    FROM research_projects p
-                    LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-                    WHERE {where_sql}
-                """
-                cur.execute(count_query, params)
-                total = cur.fetchone()["total"]
-
                 data_query = f"""
                     SELECT
                         p.id,
@@ -2121,8 +3674,11 @@ def get_projects():
                         p.end_date,
                         p.budget,
                         p.status,
+                        fs.id AS funding_source_id,
                         fs.name AS funding_source_name,
                         fs.source_type AS funding_source_type,
+                        ir.sheet_name AS source_sheet,
+                        ir.raw_data AS source_raw_data,
                         COALESCE(
                             (
                                 SELECT json_agg(
@@ -2130,105 +3686,236 @@ def get_projects():
                                         'researcher_id', r.id,
                                         'prefix_title', r.prefix_title,
                                         'full_name_th', r.full_name_th,
+                                        'full_name_en', r.full_name_en,
+                                        'academic_position', r.academic_position,
+                                        'department_name', d.name,
                                         'role', pr.role
                                     )
                                 )
                                 FROM project_researchers pr
                                 JOIN researchers r ON pr.researcher_id = r.id
+                                LEFT JOIN departments d ON r.department_id = d.id
                                 WHERE pr.project_id = p.id
                             ),
                             '[]'::json
-                        ) AS researchers
+                        ) AS researchers,
+                        COALESCE(
+                            (
+                                SELECT json_agg(
+                                    json_build_object(
+                                        'id', pe.id,
+                                        'previous_end_date', pe.previous_end_date,
+                                        'requested_end_date', pe.requested_end_date,
+                                        'approved_end_date', pe.approved_end_date,
+                                        'reason', pe.reason,
+                                        'status', pe.status,
+                                        'created_at', pe.created_at
+                                    ) ORDER BY pe.created_at ASC
+                                )
+                                FROM project_extensions pe
+                                WHERE pe.project_id = p.id
+                            ),
+                            '[]'::json
+                        ) AS db_extensions
                     FROM research_projects p
                     LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+                    LEFT JOIN import_rows ir ON p.source_row_id = ir.id
                     WHERE {where_sql}
-                    ORDER BY p.fiscal_year DESC NULLS LAST, p.id DESC
-                    LIMIT %s OFFSET %s;
+                    ORDER BY p.fiscal_year DESC NULLS LAST, p.id DESC;
                 """
-                cur.execute(data_query, params + [limit, offset])
-                records = [dict(row) for row in cur.fetchall()]
+                cur.execute(data_query, params)
+                all_enriched = [enrich_project_record(row, include_raw=False) for row in cur.fetchall()]
 
-                return jsonify({
-                    "data": records,
-                    "total": total,
-                    "limit": limit,
-                    "offset": offset
-                })
+        if program_group and program_group != "ALL":
+            all_enriched = [item for item in all_enriched if item["program_group"] == program_group]
+
+        if status_group and status_group != "ALL":
+            if status_group == "OVERDUE":
+                all_enriched = [item for item in all_enriched if item["is_overdue"]]
+            elif status_group == "EXTENDED":
+                all_enriched = [item for item in all_enriched if item["has_extension"]]
+            else:
+                all_enriched = [item for item in all_enriched if item["status_group"] == status_group]
+
+        total = len(all_enriched)
+        total_budget = round(sum(float(item["budget"]) for item in all_enriched if item.get("budget")), 2)
+        closed_count = sum(1 for item in all_enriched if item["status_group"] == "CLOSED")
+        extended_count = sum(1 for item in all_enriched if item["has_extension"] and item["status_group"] != "CLOSED")
+        overdue_count = sum(1 for item in all_enriched if item["is_overdue"])
+        ongoing_count = total - closed_count - extended_count
+
+        page_records = all_enriched[offset : offset + limit]
+
+        return jsonify({
+            "data": page_records,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "summary": {
+                "total_projects": total,
+                "total_budget": total_budget,
+                "closed_count": closed_count,
+                "ongoing_count": ongoing_count,
+                "extended_count": extended_count,
+                "overdue_count": overdue_count,
+            },
+        })
     except Exception as e:
         logger.error(f"Error fetching projects: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
 
+
+def _fetch_single_project_detail(cur, project_id):
+    query = """
+        SELECT
+            p.id,
+            p.project_code,
+            p.title_th,
+            p.title_en,
+            p.project_type,
+            p.fiscal_year,
+            p.start_date,
+            p.end_date,
+            p.budget,
+            p.status,
+            p.created_at,
+            p.updated_at,
+            fs.id AS funding_source_id,
+            fs.name AS funding_source_name,
+            fs.source_type AS funding_source_type,
+            ir.sheet_name AS source_sheet,
+            ir.source_row AS source_row_number,
+            ir.raw_data AS source_raw_data,
+            ib.source_file AS source_file,
+            COALESCE(
+                (
+                    SELECT json_agg(
+                        json_build_object(
+                            'researcher_id', r.id,
+                            'prefix_title', r.prefix_title,
+                            'full_name_th', r.full_name_th,
+                            'full_name_en', r.full_name_en,
+                            'academic_position', r.academic_position,
+                            'department_name', d.name,
+                            'role', pr.role
+                        )
+                    )
+                    FROM project_researchers pr
+                    JOIN researchers r ON pr.researcher_id = r.id
+                    LEFT JOIN departments d ON r.department_id = d.id
+                    WHERE pr.project_id = p.id
+                ),
+                '[]'::json
+            ) AS researchers,
+            COALESCE(
+                (
+                    SELECT json_agg(
+                        json_build_object(
+                            'id', pe.id,
+                            'previous_end_date', pe.previous_end_date,
+                            'requested_end_date', pe.requested_end_date,
+                            'approved_end_date', pe.approved_end_date,
+                            'reason', pe.reason,
+                            'status', pe.status,
+                            'created_at', pe.created_at
+                        ) ORDER BY pe.created_at ASC
+                    )
+                    FROM project_extensions pe
+                    WHERE pe.project_id = p.id
+                ),
+                '[]'::json
+            ) AS db_extensions
+        FROM research_projects p
+        LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+        LEFT JOIN import_rows ir ON p.source_row_id = ir.id
+        LEFT JOIN import_batches ib ON ir.batch_id = ib.id
+        WHERE p.id = %s;
+    """
+    cur.execute(query, (project_id,))
+    record = cur.fetchone()
+    if not record:
+        return None
+    result = enrich_project_record(record, include_raw=True)
+    prog = GRANT_PROGRAM_MAP.get(result["program_group"], GRANT_PROGRAM_MAP["OTHER_INTERNAL"])
+    result["program_who_is_eligible"] = prog["who_is_eligible"]
+    result["program_activities"] = prog["activities"]
+    result["program_official_label"] = prog["official_label"]
+    result["program_portal_label"] = prog["portal_label"]
+    return result
+
+
 @app.route("/api/projects/<int:project_id>", methods=["GET"])
 def get_project_by_id(project_id):
-    """Get full details for a single research project, including raw Excel provenance."""
+    """Get full details for a single research project, including extension timeline and raw Excel provenance."""
     try:
-        query = """
-            SELECT
-                p.id,
-                p.project_code,
-                p.title_th,
-                p.title_en,
-                p.project_type,
-                p.fiscal_year,
-                p.start_date,
-                p.end_date,
-                p.budget,
-                p.status,
-                p.created_at,
-                p.updated_at,
-                fs.name AS funding_source_name,
-                fs.source_type AS funding_source_type,
-                ir.sheet_name AS source_sheet,
-                ir.source_row AS source_row_number,
-                ir.raw_data AS source_raw_data,
-                ib.source_file AS source_file,
-                COALESCE(
-                    (
-                        SELECT json_agg(
-                            json_build_object(
-                                'researcher_id', r.id,
-                                'prefix_title', r.prefix_title,
-                                'full_name_th', r.full_name_th,
-                                'full_name_en', r.full_name_en,
-                                'academic_position', r.academic_position,
-                                'department_name', d.name,
-                                'role', pr.role
-                            )
-                        )
-                        FROM project_researchers pr
-                        JOIN researchers r ON pr.researcher_id = r.id
-                        LEFT JOIN departments d ON r.department_id = d.id
-                        WHERE pr.project_id = p.id
-                    ),
-                    '[]'::json
-                ) AS researchers
-            FROM research_projects p
-            LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-            LEFT JOIN import_rows ir ON p.source_row_id = ir.id
-            LEFT JOIN import_batches ib ON ir.batch_id = ib.id
-            WHERE p.id = %s;
-        """
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
-                cur.execute(query, (project_id,))
-                record = cur.fetchone()
-                if not record:
+                result = _fetch_single_project_detail(cur, project_id)
+                if not result:
                     return jsonify({"error": "Project not found"}), 404
-                result = dict(record)
-                if result.get("budget") is not None:
-                    result["budget"] = str(result["budget"])
-                if result.get("start_date") is not None:
-                    result["start_date"] = result["start_date"].isoformat()
-                if result.get("end_date") is not None:
-                    result["end_date"] = result["end_date"].isoformat()
-                if result.get("created_at") is not None:
-                    result["created_at"] = result["created_at"].isoformat()
-                if result.get("updated_at") is not None:
-                    result["updated_at"] = result["updated_at"].isoformat()
                 return jsonify(result)
     except Exception as e:
         logger.error(f"Error fetching project {project_id}: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/projects/<int:project_id>/extensions", methods=["POST"])
+def create_project_extension(project_id):
+    """Record a grant / project deadline extension and return updated project details."""
+    try:
+        payload = request.get_json(silent=True) or {}
+        requested_end_str = (payload.get("requested_end_date") or "").strip()
+        reason = (payload.get("reason") or "").strip() or "ขอขยายระยะเวลาดำเนินโครงการตามความจำเป็น"
+        ext_status = (payload.get("status") or "อนุมัติขยายเวลา").strip()
+
+        if not requested_end_str:
+            return jsonify({"success": False, "error": "กรุณาระบุวันที่สิ้นสุดใหม่ที่ขอขยายเวลา"}), 400
+
+        try:
+            requested_dt = datetime.date.fromisoformat(requested_end_str[:10])
+        except ValueError:
+            return jsonify({"success": False, "error": "รูปแบบวันที่ไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)"}), 400
+
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                existing = _fetch_single_project_detail(cur, project_id)
+                if not existing:
+                    return jsonify({"success": False, "error": "ไม่พบโครงการวิจัยที่ระบุ"}), 404
+
+                prev_str = existing.get("effective_deadline")
+                prev_dt = datetime.date.fromisoformat(prev_str[:10]) if prev_str else None
+                approved_dt = requested_dt if "อนุมัติ" in ext_status else requested_dt
+
+                cur.execute(
+                    """
+                    INSERT INTO project_extensions (
+                        project_id, previous_end_date, requested_end_date, approved_end_date, reason, status
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING id;
+                    """,
+                    (project_id, prev_dt, requested_dt, approved_dt, reason, ext_status),
+                )
+                ddmmyyyy = format_ddmmyyyy_be(approved_dt)
+                cur.execute(
+                    """
+                    UPDATE research_projects
+                    SET status = %s, updated_at = NOW()
+                    WHERE id = %s;
+                    """,
+                    (f"ขอขยายเวลาถึง {ddmmyyyy}", project_id),
+                )
+                conn.commit()
+                updated = _fetch_single_project_detail(cur, project_id)
+                realtime_broker.publish(
+                    entity="projects",
+                    action="extended",
+                    record_id=project_id,
+                    summary=f"บันทึกการขอขยายเวลาโครงการถึง {ddmmyyyy}",
+                )
+                return jsonify({"success": True, "project": updated}), 201
+    except Exception as e:
+        logger.error(f"Error creating project extension for {project_id}: {e}", exc_info=True)
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 # ============================================================================
@@ -2403,6 +4090,13 @@ def update_kpi_targets():
                         updated_at = NOW();
                 """, (be_year, scopus_target, international_target, industry_target, notes))
                 conn.commit()
+
+        realtime_broker.publish(
+            entity="kpi",
+            action="updated",
+            summary=f"อัปเดตค่าเป้าหมายตัวชี้วัด KPI ปีงบประมาณ {be_year}",
+            meta={"fiscal_year": be_year},
+        )
 
         return jsonify({"success": True, "message": f"Updated KPI targets for {be_year}"})
     except Exception as e:
@@ -2836,8 +4530,10 @@ if __name__ == "__main__":
         logger.info("Starting KMUTNB Research Management System...")
         initialize_database()
         logger.info("✓ Database ready")
-        logger.info("✓ Starting Flask server on http://0.0.0.0:5000")
-        app.run(debug=True, host="0.0.0.0", port=5000)
+        search_engine.ensure_ready()
+        logger.info("✓ Hybrid Instant Search Index warmed up")
+        logger.info("✓ Starting Flask server on http://0.0.0.0:5000 (Real-Time SSE enabled)")
+        app.run(debug=True, host="0.0.0.0", port=5000, threaded=True)
     except Exception as e:
         logger.error(f"Failed to start application: {e}")
         exit(1)

@@ -259,6 +259,18 @@ CREATE_RESEARCH_DOMAIN_TABLES = [
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS project_extensions (
+        id BIGSERIAL PRIMARY KEY,
+        project_id BIGINT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+        previous_end_date DATE,
+        requested_end_date DATE NOT NULL,
+        approved_end_date DATE,
+        reason TEXT,
+        status VARCHAR(40) NOT NULL DEFAULT 'อนุมัติขยายเวลา',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    """,
 ]
 
 CREATE_DOMAIN_INDEXES = [
@@ -270,6 +282,7 @@ CREATE_DOMAIN_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_units_name ON research_units USING gin (to_tsvector('simple', name));",
     "CREATE INDEX IF NOT EXISTS idx_researchers_department_id ON researchers(department_id);",
     "CREATE INDEX IF NOT EXISTS idx_publication_departments_department ON publication_departments(department_id);",
+    "CREATE INDEX IF NOT EXISTS idx_project_extensions_project ON project_extensions(project_id);",
 ]
 
 PUBLICATION_TYPE_MIGRATION = """
@@ -290,6 +303,8 @@ PUBLICATION_TYPE_MIGRATION = """
 DEPARTMENT_MIGRATION = """
     ALTER TABLE researchers
     ADD COLUMN IF NOT EXISTS department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL;
+    ALTER TABLE publications
+    ADD COLUMN IF NOT EXISTS source_row_id BIGINT REFERENCES import_rows(id) ON DELETE SET NULL;
 """
 
 # ============================================================================
@@ -400,6 +415,25 @@ def create_tables():
                     cur.execute(PUBLICATION_TYPE_MIGRATION)
                 except psycopg2.Error as e:
                     logger.warning(f"Could not normalize publication types: {e}")
+
+                # Enable PostgreSQL pg_trgm GIN indexes for fast ILIKE / Thai & EN substring search
+                try:
+                    cur.execute("SAVEPOINT sp_pg_trgm;")
+                    cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;")
+                    for trgm_sql in [
+                        "CREATE INDEX IF NOT EXISTS idx_pub_title_en_trgm ON publications USING gin (title_en gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_pub_title_th_trgm ON publications USING gin (title_th gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_pub_doi_trgm ON publications USING gin (doi gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_proj_title_th_trgm ON research_projects USING gin (title_th gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_proj_code_trgm ON research_projects USING gin (project_code gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_researcher_name_th_trgm ON researchers USING gin (full_name_th gin_trgm_ops);",
+                        "CREATE INDEX IF NOT EXISTS idx_journal_name_trgm ON journals USING gin (journal_name gin_trgm_ops);",
+                    ]:
+                        cur.execute(trgm_sql)
+                    cur.execute("RELEASE SAVEPOINT sp_pg_trgm;")
+                except psycopg2.Error as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT sp_pg_trgm;")
+                    logger.info(f"pg_trgm extension not enabled (falling back to in-memory index): {e}")
                 
                 conn.commit()
                 logger.info("✓ All tables and indexes created successfully")

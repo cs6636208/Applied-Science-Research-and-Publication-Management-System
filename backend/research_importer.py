@@ -345,11 +345,48 @@ def find_grant_budget(row):
     return None
 
 
+OFFICIAL_DEPARTMENT_ALIASES = [
+    ("ภาควิชาคณิตศาสตร์ (MA)", ("MA", "คณิตศาสตร์")),
+    ("ภาควิชาเคมีอุตสาหกรรม (IC)", ("IC", "เคมีอุตสาหกรรม")),
+    ("ภาควิชาเทคโนโลยีชีวภาพ (BT)", ("BT", "เทคโนโลยีชีวภาพ")),
+    (
+        "ภาควิชาฟิสิกส์อุตสาหกรรมและอุปกรณ์ทางการแพทย์ (IMI)",
+        ("IMI", "ฟิสิกส์อุตสาหกรรม", "ฟิสิกต์อุตสาหกรรม"),
+    ),
+    ("ภาควิชาวิทยาการคอมพิวเตอร์ (CS)", ("CS", "วิทยาการคอมพิวเตอร์")),
+    ("ภาควิชาสถิติประยุกต์ (AS)", ("AS", "สถิติประยุกต์")),
+    (
+        "ภาควิชาอุตสาหกรรมเกษตร อาหาร และสิ่งแวดล้อม (AFET)",
+        ("AFET", "อุตสาหกรรมเกษตร", "เทคโนโลอุตสาหกรรมเกษตร"),
+    ),
+    ("สำนักงานคณบดี (DO)", ("DO", "สำนักงานคณบดี")),
+]
+
+INVALID_DEPARTMENT_TOKENS = {
+    "-", "งบประมาณ", "จำนวน", "รวม", "ภาควิชา", "หน่วยงาน", "หน่วยงาน / ภาควิชา", "สังกัด",
+}
+
+
 def normalize_department(value):
     value = clean(value)
-    if not value or value == "-":
+    if not value:
         return None
-    return re.sub(r"\s+", " ", value).strip()
+    cleaned = re.sub(r"\s+", " ", value).strip()
+    if not cleaned or cleaned in INVALID_DEPARTMENT_TOKENS:
+        return None
+    if re.fullmatch(r"[\d,.\s]+", cleaned):
+        return None
+    upper = cleaned.upper()
+    for canonical, aliases in OFFICIAL_DEPARTMENT_ALIASES:
+        if cleaned == canonical:
+            return canonical
+        for alias in aliases:
+            if len(alias) <= 4:
+                if upper == alias or upper.endswith(f"({alias})"):
+                    return canonical
+            elif alias in cleaned:
+                return canonical
+    return None
 
 
 def normalize_person_name(value):
@@ -567,8 +604,8 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         (title_th, title_en, publication_type, related_project, is_student_graduation,
          journal_id, volume, issue_number, page_range, doi, scopus_id, external_url,
          database_source, quartile, percentile, accepted_date, online_first_date,
-         published_date, status)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+         published_date, status, source_row_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
         (
@@ -591,6 +628,7 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
             online_first_date,
             published_date,
             find_column(values, "status") or "Active",
+            source_row_id,
         ),
     )
     publication_id = cursor.fetchone()["id"]

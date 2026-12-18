@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { apiUrl } from "@/lib/api";
+import { getCached, setCached } from "@/lib/dataCache";
+import { useRealtimeRefresh } from "../components/RealtimeProvider";
 
 type ResearcherSummary = {
   id: number;
@@ -65,31 +67,57 @@ function getQuartileBadge(q?: string | null) {
 }
 
 export default function ResearchersPage() {
-  const [researchers, setResearchers] = useState<ResearcherSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [researchers, setResearchers] = useState<ResearcherSummary[]>(
+    () => getCached<ResearcherSummary[]>("researchers") ?? []
+  );
+  const [loading, setLoading] = useState(() => !getCached<ResearcherSummary[]>("researchers"));
   const [searchQuery, setSearchQuery] = useState("");
   const [activeResearcherId, setActiveResearcherId] = useState<number | null>(null);
   const [detailData, setDetailData] = useState<ResearcherDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  useEffect(() => {
-    const fetchResearchers = async () => {
+  const fetchResearchers = async (silent = false) => {
+    const cached = getCached<ResearcherSummary[]>("researchers");
+    if (cached) {
+      setResearchers(cached);
+      setLoading(false);
+    } else if (!silent) {
       setLoading(true);
-      try {
-        const res = await fetch(apiUrl("/api/researchers"));
-        if (res.ok) {
-          const data = await res.json();
-          setResearchers(Array.isArray(data) ? data : []);
-        }
-      } catch {
-        console.warn("Backend API (/api/researchers) is currently unreachable.");
-        setResearchers([]);
-      } finally {
-        setLoading(false);
+    }
+    try {
+      const res = await fetch(apiUrl("/api/researchers"));
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : [];
+        setResearchers(list);
+        setCached("researchers", list);
       }
-    };
+    } catch {
+      console.warn("Backend API (/api/researchers) is currently unreachable.");
+      if (!silent && !cached) setResearchers([]);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q") || params.get("search");
+    if (q) setSearchQuery(q);
     fetchResearchers();
   }, []);
+
+  useRealtimeRefresh(["researchers", "publications", "projects", "import", "database"], () => {
+    fetchResearchers(true);
+    if (activeResearcherId) {
+      fetch(apiUrl(`/api/researchers/${activeResearcherId}`))
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) setDetailData(data);
+        })
+        .catch(() => {});
+    }
+  });
 
   useEffect(() => {
     if (!activeResearcherId) {
@@ -130,8 +158,8 @@ export default function ResearchersPage() {
   return (
     <main className="flex-1 bg-transparent text-gray-900">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-        {/* Clean Single-Level Page Header */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-gray-200 pb-5">
+        {/* Soft Institutional Page Header Banner */}
+        <div className="page-header-institutional rounded-2xl p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
               <Link href="/" className="hover:text-[#C2410C]">
@@ -140,12 +168,14 @@ export default function ResearchersPage() {
               <span>/</span>
               <span className="text-gray-800 font-medium">คณาจารย์และนักวิจัย</span>
             </nav>
-            <h1 className="font-heading text-2xl font-bold text-gray-900">
-              ทำเนียบคณาจารย์และนักวิจัย
-            </h1>
-            <p className="mt-1 text-sm text-gray-500">
-              รายชื่อคณาจารย์ นักวิจัย ตำแหน่งทางวิชาการ และประวัติผลงานตีพิมพ์ คณะวิทยาศาสตร์ประยุกต์
-            </p>
+            <div className="section-accent-bar">
+              <h1 className="font-heading text-2xl font-bold text-gray-900">
+                ทำเนียบคณาจารย์และนักวิจัย
+              </h1>
+              <p className="mt-1 text-sm text-gray-500">
+                รายชื่อคณาจารย์ นักวิจัย ตำแหน่งทางวิชาการ และประวัติผลงานตีพิมพ์ คณะวิทยาศาสตร์ประยุกต์
+              </p>
+            </div>
           </div>
 
           <Link
