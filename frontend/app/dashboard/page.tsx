@@ -370,16 +370,21 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    fetchAnalytics(false, filterYear, filterDepartment);
-    // Sync KPI year dropdown when user picks a specific year in Global BI Filter
-    if (filterYear !== "ALL") {
-      setKpiYear(filterYear);
-    }
+    const timer = setTimeout(() => {
+      void fetchAnalytics(false, filterYear, filterDepartment);
+      if (filterYear !== "ALL") {
+        setKpiYear(filterYear);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterYear, filterDepartment]);
 
   useEffect(() => {
-    fetchKpiStats(kpiYear);
+    const timer = setTimeout(() => {
+      void fetchKpiStats(kpiYear);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [kpiYear]);
 
   useEffect(() => {
@@ -1851,9 +1856,9 @@ export default function DashboardPage() {
                     ) : (
                       <tr>
                         <th className="px-3 py-2.5 w-10">#</th>
-                        <th className="px-3 py-2.5">ชื่อเจ้าของบทความ</th>
-                        <th className="px-3 py-2.5">ชื่อบทความ</th>
-                        <th className="px-3 py-2.5">ชื่อวารสาร</th>
+                        <th className="px-3 py-2.5">ชื่อหัวหน้าโครงการ</th>
+                        <th className="px-3 py-2.5">ชื่อโครงการวิจัย</th>
+                        <th className="px-3 py-2.5">รหัสโครงการ</th>
                         <th className="px-3 py-2.5">ชื่อหน่วยงานภาคอุตสาหกรรม</th>
                       </tr>
                     )}
@@ -1881,7 +1886,12 @@ export default function DashboardPage() {
                                 {row.owner_name || "-"}
                               </td>
                               <td className="px-3 py-2.5 text-gray-800 max-w-xs">
-                                <span className="line-clamp-2">{row.title || "-"}</span>
+                                <Link
+                                  href={`/records?pubId=${row.id}`}
+                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#C2410C] hover:underline"
+                                >
+                                  {row.title || "-"}
+                                </Link>
                               </td>
                               <td className="px-3 py-2.5 text-gray-700 max-w-[180px]">
                                 <span className="line-clamp-2">{row.journal_name || "-"}</span>
@@ -1904,9 +1914,12 @@ export default function DashboardPage() {
                           ) : activePlanTab === "international" ? (
                             <>
                               <td className="px-3 py-2.5 max-w-xs">
-                                <div className="font-medium text-gray-900 line-clamp-2">
+                                <Link
+                                  href={`/records?pubId=${row.id}`}
+                                  className="font-medium text-gray-900 line-clamp-2 hover:text-[#C2410C] hover:underline"
+                                >
                                   {row.title || "-"}
-                                </div>
+                                </Link>
                                 <div className="text-[11px] text-gray-500 mt-0.5">
                                   {row.journal_name || "-"}
                                 </div>
@@ -1932,7 +1945,12 @@ export default function DashboardPage() {
                                 {row.owner_name || "-"}
                               </td>
                               <td className="px-3 py-2.5 text-gray-800 max-w-sm">
-                                <span className="line-clamp-2">{row.title || "-"}</span>
+                                <Link
+                                  href={`/projects?projectId=${row.id}`}
+                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#C2410C] hover:underline"
+                                >
+                                  {row.title || "-"}
+                                </Link>
                               </td>
                               <td className="px-3 py-2.5 text-gray-700">
                                 {row.journal_name || "-"}

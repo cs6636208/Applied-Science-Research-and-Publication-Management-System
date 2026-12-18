@@ -418,30 +418,6 @@ function formatBudgetCompact(val: number): string {
   return `${val.toLocaleString("th-TH", { maximumFractionDigits: 0 })} บาท`;
 }
 
-function formatThaiDate(iso?: string | null): string {
-  if (!iso) return "-";
-  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!match) return iso;
-  const yearBe = parseInt(match[1], 10) + 543;
-  const monthIdx = parseInt(match[2], 10) - 1;
-  const day = parseInt(match[3], 10);
-  const months = [
-    "ม.ค.",
-    "ก.พ.",
-    "มี.ค.",
-    "เม.ย.",
-    "พ.ค.",
-    "มิ.ย.",
-    "ก.ค.",
-    "ส.ค.",
-    "ก.ย.",
-    "ต.ค.",
-    "พ.ย.",
-    "ธ.ค.",
-  ];
-  return `${day} ${months[monthIdx] || match[2]} ${yearBe}`;
-}
-
 const PROJECT_EXCEL_PRIORITY_KEYS = [
   "เลขที่สัญญา",
   "เลขที่สัญญารับทุน",
@@ -585,35 +561,6 @@ export default function ProjectsPage() {
       });
   }, []);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tag = params.get("tag");
-    const program = params.get("program");
-    const source = params.get("source");
-    const q = params.get("q") || params.get("search");
-    const year = params.get("year");
-
-    if (q) setSearchTerm(q);
-    if (year) setSelectedYear(year);
-    if (source === "INTERNAL" || source === "EXTERNAL") {
-      setSourceType(source);
-    }
-    const resolvedKey = (program || tag || "").trim().toUpperCase();
-    if (resolvedKey && LEGACY_TAG_MAP[resolvedKey]) {
-      setProgramGroup(LEGACY_TAG_MAP[resolvedKey].program);
-      if (!source) setSourceType(LEGACY_TAG_MAP[resolvedKey].source);
-    } else if (program) {
-      setProgramGroup(program.toUpperCase());
-    }
-    setInitialized(true);
-  }, []);
-
-  useEffect(() => {
-    if (!initialized) return;
-    fetchProjects();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialized, currentPage, sourceType, programGroup, agencyId, selectedYear, statusGroup]);
-
   const fetchProjects = async (silent = false) => {
     const offset = (currentPage - 1) * limit;
     const params = new URLSearchParams({
@@ -665,6 +612,52 @@ export default function ProjectsPage() {
       if (!silent) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const tag = params.get("tag");
+      const program = params.get("program");
+      const source = params.get("source");
+      const q = params.get("q") || params.get("search");
+      const year = params.get("year");
+      const projectIdParam = params.get("projectId");
+
+      if (q) setSearchTerm(q);
+      if (year) setSelectedYear(year);
+      if (source === "INTERNAL" || source === "EXTERNAL") {
+        setSourceType(source);
+      }
+      const resolvedKey = (program || tag || "").trim().toUpperCase();
+      if (resolvedKey && LEGACY_TAG_MAP[resolvedKey]) {
+        setProgramGroup(LEGACY_TAG_MAP[resolvedKey].program);
+        if (!source) setSourceType(LEGACY_TAG_MAP[resolvedKey].source);
+      } else if (program) {
+        setProgramGroup(program.toUpperCase());
+      }
+      if (projectIdParam && /^\d+$/.test(projectIdParam)) {
+        setDetailLoading(true);
+        fetch(apiUrl(`/api/projects/${projectIdParam}`))
+          .then((res) => (res.ok ? res.json() : null))
+          .then((fullData: ProjectDetail | null) => {
+            if (fullData) setActiveProject(fullData);
+          })
+          .catch(() => {})
+          .finally(() => setDetailLoading(false));
+      }
+      setInitialized(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!initialized) return;
+    const timer = setTimeout(() => {
+      void fetchProjects();
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialized, currentPage, sourceType, programGroup, agencyId, selectedYear, statusGroup]);
 
   useRealtimeRefresh(["projects", "researchers", "import", "database"], () => {
     if (initialized) {

@@ -50,7 +50,7 @@ export default function Navbar() {
               : "max-h-10 border-b border-gray-200/80 opacity-100"
           }`}
         >
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-1.5 text-[11px] text-gray-600 sm:px-6 lg:px-8">
+          <div className="flex w-full items-center justify-between px-4 py-1.5 text-[11px] text-gray-600 sm:px-6 lg:px-8">
             <span className="font-medium text-gray-700">
               คณะวิทยาศาสตร์ประยุกต์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
             </span>
@@ -63,7 +63,7 @@ export default function Navbar() {
         </div>
 
         {/* Main Locked Header Row: Logo on Left, Navigation Menu Aligned Right */}
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
           {/* Brand Logo Only */}
           <Link
             href="/"

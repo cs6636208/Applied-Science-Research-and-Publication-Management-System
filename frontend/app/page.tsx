@@ -109,38 +109,6 @@ export default function HomePage() {
   const [reportLoading, setReportLoading] = useState(false);
   const [reportSearch, setReportSearch] = useState("");
 
-  useEffect(() => {
-    fetchGeneralStats(Boolean(getCached<StatsSummary>("stats")));
-    if (!clientSearchEngine.isReady()) {
-      clientSearchEngine.warmUp().then(() => setHeroIndexReady(clientSearchEngine.isReady()));
-    }
-    const handleOutside = (e: MouseEvent) => {
-      if (heroSearchRef.current && !heroSearchRef.current.contains(e.target as Node)) {
-        setHeroSearchOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const heroInstantSearch = useMemo(() => {
-    if (!heroIndexReady) return null;
-    return clientSearchEngine.search(searchQuery, "ALL", 7);
-  }, [heroIndexReady, searchQuery]);
-
-  useEffect(() => {
-    fetchKpiStats(selectedKpiYear);
-  }, [selectedKpiYear]);
-
-  useRealtimeRefresh(
-    ["publications", "projects", "researchers", "kpi", "import", "database"],
-    () => {
-      fetchGeneralStats(true);
-      fetchKpiStats(selectedKpiYear);
-    }
-  );
-
   const fetchGeneralStats = async (silent = false) => {
     try {
       const res = await fetch(apiUrl("/api/stats"));
@@ -181,6 +149,45 @@ export default function HomePage() {
       console.warn("Backend API (/api/kpi/stats) is currently unreachable.");
     }
   };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchGeneralStats(Boolean(getCached<StatsSummary>("stats")));
+    }, 0);
+    if (!clientSearchEngine.isReady()) {
+      clientSearchEngine.warmUp().then(() => setHeroIndexReady(clientSearchEngine.isReady()));
+    }
+    const handleOutside = (e: MouseEvent) => {
+      if (heroSearchRef.current && !heroSearchRef.current.contains(e.target as Node)) {
+        setHeroSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("mousedown", handleOutside);
+    };
+  }, []);
+
+  const heroInstantSearch = useMemo(() => {
+    if (!heroIndexReady) return null;
+    return clientSearchEngine.search(searchQuery, "ALL", 7);
+  }, [heroIndexReady, searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchKpiStats(selectedKpiYear);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [selectedKpiYear]);
+
+  useRealtimeRefresh(
+    ["publications", "projects", "researchers", "kpi", "import", "database"],
+    () => {
+      void fetchGeneralStats(true);
+      void fetchKpiStats(selectedKpiYear);
+    }
+  );
 
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();

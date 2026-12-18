@@ -286,7 +286,10 @@ export function useRealtime() {
 export function useRealtimeRefresh(entities: string[], onRefresh: () => void) {
   const { subscribe } = useRealtime();
   const callbackRef = useRef(onRefresh);
-  callbackRef.current = onRefresh;
+
+  useEffect(() => {
+    callbackRef.current = onRefresh;
+  }, [onRefresh]);
 
   const entitiesKey = entities.join(",");
 

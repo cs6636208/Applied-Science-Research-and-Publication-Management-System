@@ -271,6 +271,16 @@ CREATE_RESEARCH_DOMAIN_TABLES = [
         created_at TIMESTAMPTZ DEFAULT NOW()
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS researcher_aliases (
+        id BIGSERIAL PRIMARY KEY,
+        researcher_id INT NOT NULL REFERENCES researchers(id) ON DELETE CASCADE,
+        alias_name TEXT NOT NULL,
+        alias_norm TEXT NOT NULL UNIQUE,
+        alias_type VARCHAR(30) NOT NULL DEFAULT 'alias',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    """,
 ]
 
 CREATE_DOMAIN_INDEXES = [
@@ -281,6 +291,8 @@ CREATE_DOMAIN_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_project_researchers_researcher ON project_researchers(researcher_id);",
     "CREATE INDEX IF NOT EXISTS idx_units_name ON research_units USING gin (to_tsvector('simple', name));",
     "CREATE INDEX IF NOT EXISTS idx_researchers_department_id ON researchers(department_id);",
+    "CREATE INDEX IF NOT EXISTS idx_researchers_is_current_staff ON researchers(is_current_staff);",
+    "CREATE INDEX IF NOT EXISTS idx_researcher_aliases_researcher ON researcher_aliases(researcher_id);",
     "CREATE INDEX IF NOT EXISTS idx_publication_departments_department ON publication_departments(department_id);",
     "CREATE INDEX IF NOT EXISTS idx_project_extensions_project ON project_extensions(project_id);",
 ]
@@ -303,6 +315,8 @@ PUBLICATION_TYPE_MIGRATION = """
 DEPARTMENT_MIGRATION = """
     ALTER TABLE researchers
     ADD COLUMN IF NOT EXISTS department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL;
+    ALTER TABLE researchers
+    ADD COLUMN IF NOT EXISTS is_current_staff BOOLEAN DEFAULT FALSE;
     ALTER TABLE publications
     ADD COLUMN IF NOT EXISTS source_row_id BIGINT REFERENCES import_rows(id) ON DELETE SET NULL;
 """

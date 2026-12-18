@@ -99,8 +99,8 @@ def parse_thai_date(value):
     text = clean(value)
     if not text:
         return None
-    # ISO or standard date formats
-    iso_match = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", text)
+    # ISO or standard date formats (YYYY-MM-DD or YYYY/MM/DD)
+    iso_match = re.search(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", text)
     if iso_match:
         y, m, d = int(iso_match.group(1)), int(iso_match.group(2)), int(iso_match.group(3))
         if y >= 2400:
@@ -109,6 +109,19 @@ def parse_thai_date(value):
             return date(y, m, d)
         except ValueError:
             return None
+    # Slash/dash DD/MM/YYYY (including Thai BE years like 25/06/2566)
+    dmy_match = re.search(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b", text)
+    if dmy_match:
+        d, m, y = int(dmy_match.group(1)), int(dmy_match.group(2)), int(dmy_match.group(3))
+        if y >= 2400:
+            y -= 543
+        try:
+            return date(y, m, d)
+        except ValueError:
+            try:
+                return date(y, d, m)
+            except ValueError:
+                return None
     # Thai text date e.g. "1 ตุลาคม 2568" or "30 กันยายน 2569"
     for month_name, month_num in THAI_MONTHS.items():
         if month_name in text:
@@ -178,17 +191,59 @@ def normalize_quartile(q_val):
     return f"Q{match.group(1)}" if match else None
 
 
+SDG_KEYWORD_MAP = (
+    ("SDG-1", ("ยุติความยากจน", "ขจัดความยากจน", "no poverty")),
+    ("SDG-2", ("ยุติความหิวโหย", "ความมั่นคงทางอาหาร", "เกษตรกรรมที่ยั่งยืน", "zero hunger")),
+    ("SDG-3", ("สุขภาวะที่ดี", "ความเป็นอยู่ที่ดี", "สุขภาพและความเป็นอยู่ที่ดี", "good health", "well-being")),
+    ("SDG-4", ("การศึกษาที่มีคุณภาพ", "การเรียนรู้ตลอดชีวิต", "quality education")),
+    ("SDG-5", ("ความเสมอภาคระหว่างเพศ", "ความเท่าเทียมทางเพศ", "สตรีและเด็กหญิง", "gender equality")),
+    ("SDG-6", ("น้ำและสุขาภิบาล", "น้ำสะอาดและสุขาภิบาล", "การจัดการน้ำ", "clean water", "sanitation")),
+    ("SDG-7", ("พลังงานสมัยใหม่", "พลังงานสะอาด", "affordable and clean energy", "clean energy")),
+    ("SDG-8", ("การเจริญเติบโตทางเศรษฐกิจ", "งานที่มีคุณค่า", "การจ้างงานเต็มที่", "decent work", "economic growth")),
+    ("SDG-9", ("โครงสร้างพื้นฐานที่มีความยืดหยุ่น", "พัฒนาอุตสาหกรรม", "ส่งเสริมนวัตกรรม", "อุตสาหกรรม นวัตกรรม", "industry, innovation", "infrastructure")),
+    ("SDG-10", ("ลดความไม่เสมอภาค", "ลดความเหลื่อมล้ำ", "reduced inequalit")),
+    ("SDG-11", ("เมืองและการตั้งถิ่นฐานของมนุษย์", "เมืองและชุมชนที่ยั่งยืน", "sustainable cities")),
+    ("SDG-12", ("แบบแผนการผลิตและการบริโภคที่ยั่งยืน", "การบริโภคและการผลิตที่ยั่งยืน", "responsible consumption")),
+    ("SDG-13", ("การเปลี่ยนแปลงสภาพภูมิอากาศ", "climate action")),
+    ("SDG-14", ("มหาสมุทร", "ทรัพยากรทางทะเล", "life below water")),
+    ("SDG-15", ("ระบบนิเวศบนบก", "ป่าไม้อย่างยั่งยืน", "ความหลากหลายทางชีวภาพ", "life on land")),
+    ("SDG-16", ("สังคมที่สงบสุข", "เข้าถึงความยุติธรรม", "สันติภาพ ความยุติธรรม", "peace, justice", "strong institutions")),
+    ("SDG-17", ("หุ้นส่วนเพื่อการพัฒนาที่ยั่งยืน", "ความร่วมมือเพื่อการพัฒนาที่ยั่งยืน", "เสริมความเข้มแข็งให้แก่กลไกการดำเนินงาน", "partnerships for the goals")),
+)
+
+
 def parse_sdg_tags(sdg_val):
+    """Parse SDG tags from numbers ('SDG-3', '3, 7'), official Thai UN descriptions, or English names."""
     text = clean(sdg_val)
     if not text:
         return []
-    numbers = re.findall(r"(?:SDG[-\s]*)?(\b[1-9]\b|\b1[0-7]\b)", text, re.IGNORECASE)
-    codes = []
-    for num in set(numbers):
+
+    found = set()
+    lowered = text.lower()
+
+    # 1. Match explicit Thai / English UN SDG goal descriptions
+    for code, keywords in SDG_KEYWORD_MAP:
+        if any(kw in lowered for kw in keywords):
+            found.add(code)
+
+    # 2. Match explicit SDG-N / SDG N tokens anywhere in the text
+    for num in re.findall(r"\bSDG[-\s:]*([1-9]|1[0-7])\b", text, re.IGNORECASE):
         val = int(num)
         if 1 <= val <= 17:
-            codes.append(f"SDG-{val}")
-    return sorted(codes)
+            found.add(f"SDG-{val}")
+
+    # 3. Match bare numbers per comma/semicolon-separated segment (e.g., "3, 7, 11" or "Goal 3")
+    for part in re.split(r"[,;\n/|]+", text):
+        p = part.strip()
+        if not p:
+            continue
+        m = re.fullmatch(r"(?:SDG|GOAL)?[-\s:#]*([1-9]|1[0-7])", p, re.IGNORECASE)
+        if m:
+            val = int(m.group(1))
+            if 1 <= val <= 17:
+                found.add(f"SDG-{val}")
+
+    return sorted(found, key=lambda c: int(c.split("-")[1]))
 
 
 def fingerprint(values):
@@ -275,9 +330,10 @@ def find_grant_researchers(row):
         nk = normalize_key(key)
         if nk in {"หัวหน้าโครงการ", "คณะผู้วิจัย", "หัวหน้าโครงการผู้จัดการโครงการ"}:
             val = clean(row.get(key))
-            if not val:
-                continue
-            parts = [val]
+            parts = []
+            # Skip numeric contract codes accidentally shifted into หัวหน้าโครงการ (e.g., sheet 2562: 6246101)
+            if val and not re.fullmatch(r"[\d.,-]+", val):
+                parts.append(val)
             # Append immediately following unnamed split columns (column_3, column_4)
             for next_key in keys[idx + 1: idx + 3]:
                 if str(next_key).startswith("column_"):
@@ -286,7 +342,8 @@ def find_grant_researchers(row):
                         parts.append(nv)
                 else:
                     break
-            return " ".join(parts)
+            if parts:
+                return " ".join(parts)
 
     # Case 4: Generic fallback (excluding prefix-only columns)
     for key, value in row.items():
@@ -301,14 +358,29 @@ def find_grant_researchers(row):
 
 
 def find_grant_status(row):
-    """Extract real project status without confusing contract end date for closure."""
+    """Extract real project status without confusing contract end date or header labels for status."""
     status = find_column(row, "สถานะ", "การดำเนินการ", "ทำสัญญา")
-    if status:
+    if status and status.strip() not in {"ชื่อเรื่อง", "ชื่อโครงการ", "สถานะ", "หมายเหตุ", "-"}:
         return status
     closed_date = find_column(row, "วันที่ปิดทุน")
     if closed_date:
         return "ปิดทุน"
     return None
+
+
+def is_non_project_heading(title, project_code, amount, researchers):
+    """Reject department summary rows or grant sub-category headings that have no project metadata."""
+    text = clean(title)
+    if not text:
+        return True
+    if project_code or (amount is not None and amount > 0) or researchers:
+        return False
+    compact = re.sub(r"\s+", " ", text).strip()
+    if re.match(r"^(ภาควิชา|สำนักงานคณบดี|รวมทั้งสิ้น|รวมทั้งหมด|หมายเหตุ)", compact):
+        return True
+    if re.match(r"^ทุน(นักวิจัย|พัฒนานักวิจัย|วิจัย)", compact) and len(compact) <= 60:
+        return True
+    return False
 
 
 def find_grant_budget(row):
@@ -389,30 +461,77 @@ def normalize_department(value):
     return None
 
 
+PREFIX_TOKEN_RE = re.compile(
+    r"^("
+    r"ว่าที่\s*ร้อยตรี\s*หญิง|ว่าที่\s*ร้อยตรี|ว่าที่\s*ร\.ต\.|"
+    r"ศาสตราจารย์\s*ดร\.?|รองศาสตราจารย์\s*ดร\.?|ผู้ช่วยศาสตราจารย์\s*ดร\.?|อาจารย์\s*ดร\.?|"
+    r"ศาสตราจารย์|รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|อาจารย์|"
+    r"ศ\.?\s*ดร\.|รศ\.?\s*ดร\.|ผศ\.?\s*ดร\.|อ\.?\s*ดร\.|"
+    r"ศ\.|รศ\.|ผศ\.|อ\.|ดร\.|"
+    r"น\.ส\.|นางสาว|นาย|นาง|"
+    r"Assoc\.?\s*Prof\.?\s*Dr\.?|Asst\.?\s*Prof\.?\s*Dr\.?|Prof\.?\s*Dr\.?|"
+    r"Assoc\.?\s*Prof\.?|Asst\.?\s*Prof\.?|Prof\.?|Dr\.?|"
+    r"Mr\.?|Mrs\.?|Ms\.?|Miss\.?"
+    r")(?:\s+|(?=[\u0E00-\u0E7F])|(?<=\.))",
+    re.IGNORECASE,
+)
+
+
+def split_prefix_and_name(raw_name):
+    """Peel off one or more Thai/English prefixes (นาย, นางสาว, นาง, ศ.ดร., ผศ., Dr., etc.) cleanly."""
+    if not raw_name:
+        return None, ""
+    text = re.sub(r"\s+", " ", str(raw_name)).strip()
+    prefixes = []
+    remaining = text
+    for _ in range(4):
+        match = PREFIX_TOKEN_RE.match(remaining)
+        if not match:
+            break
+        token = match.group(1).strip()
+        rest = remaining[match.end():].strip()
+        # Never strip if remaining name would be too short (protects edge-case words)
+        if len(rest) < 3:
+            break
+        prefixes.append(token)
+        remaining = rest
+    prefix = " ".join(prefixes).strip() if prefixes else None
+    return prefix, remaining
+
+
+def prefix_rank(prefix):
+    """Rank academic/personal prefixes so higher academic titles take precedence when merging duplicates."""
+    if not prefix:
+        return 0
+    p = re.sub(r"\s+", "", str(prefix)).lower()
+    if "ศาสตราจารย์" in p and "รอง" not in p and "ผู้ช่วย" not in p:
+        return 90 + (5 if "ดร" in p else 0)
+    if p.startswith("ศ.") or p.startswith("prof"):
+        return 90 + (5 if ("ดร" in p or "dr" in p) else 0)
+    if "รองศาสตราจารย์" in p or p.startswith("รศ") or "assoc" in p:
+        return 80 + (5 if ("ดร" in p or "dr" in p) else 0)
+    if "ผู้ช่วยศาสตราจารย์" in p or p.startswith("ผศ") or "asst" in p:
+        return 70 + (5 if ("ดร" in p or "dr" in p) else 0)
+    if "อาจารย์" in p or p.startswith("อ."):
+        return 60 + (5 if "ดร" in p else 0)
+    if "ดร" in p or "dr" in p:
+        return 50
+    return 10
+
+
 def normalize_person_name(value):
     value = clean(value)
     if not value:
         return ""
-    value = re.sub(r"[.,]", " ", value).lower()
-    prefixes = r"(?:รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|ศาสตราจารย์|อาจารย์|ผศ|รศ|ศ|อ|ดร|นาย|นาง|นางสาว|mr|mrs|ms|dr|prof|assoc|asst)"
+    _, core = split_prefix_and_name(value)
+    core = re.sub(r"[.,]", " ", core).lower()
+    prefixes = r"(?:ว่าที่ร้อยตรีหญิง|ว่าที่ร้อยตรี|รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|ศาสตราจารย์|อาจารย์|ผศ|รศ|ศ|อ|ดร|นางสาว|นส|นาย|นาง|mr|mrs|ms|miss|dr|prof|assoc|asst)"
     while True:
-        new_val = re.sub(rf"^\s*{prefixes}\s+", "", value)
-        if new_val == value:
+        new_val = re.sub(rf"^\s*{prefixes}\s+", "", core)
+        if new_val == core:
             break
-        value = new_val
-    return re.sub(r"\s+", "", value)
-
-
-def split_prefix_and_name(raw_name):
-    text = re.sub(r"\s+", " ", raw_name).strip()
-    pattern = r"^(รองศาสตราจารย์\s*ดร\.|ผู้ช่วยศาสตราจารย์\s*ดร\.|ศาสตราจารย์\s*ดร\.|อาจารย์\s*ดร\.|รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|ศาสตราจารย์|อาจารย์|ผศ\.?\s*ดร\.?|รศ\.?\s*ดร\.?|ศ\.?\s*ดร\.?|อ\.?\s*ดร\.?|ดร\.?|ผศ\.?|รศ\.?|ศ\.?|Prof\.?\s*Dr\.?|Assoc\.?\s*Prof\.?\s*Dr\.?|Asst\.?\s*Prof\.?\s*Dr\.?|Dr\.?|Prof\.?|Mr\.?|Mrs\.?|Ms\.?)\s*"
-    match = re.match(pattern, text, re.IGNORECASE)
-    if match:
-        prefix = match.group(1).strip()
-        name = text[match.end():].strip()
-        if name:
-            return prefix, name
-    return None, text
+        core = new_val
+    return re.sub(r"\s+", "", core)
 
 
 def upsert_department(cursor, value):
@@ -426,16 +545,127 @@ def upsert_department(cursor, value):
     return cursor.fetchone()["id"]
 
 
-def find_or_create_researcher(cursor, raw_name, is_internal=True, department_id=None, cache=None):
-    prefix, core_name = split_prefix_and_name(raw_name)
-    if not core_name or len(core_name) < 2:
+INVALID_PERSON_TOKENS = {
+    "เลขที่สัญญา", "หัวหน้าโครงการ", "ชื่อ-สกุล", "ชื่อสกุล", "คณะผู้วิจัย",
+    "ชื่อโครงการ", "นักวิจัย", "บุคลากร", "ผู้แต่ง", "หมายเหตุ", "สถานะ",
+    "ศาสตราจารย์", "รองศาสตราจารย์", "ผู้ช่วยศาสตราจารย์", "อาจารย์",
+    "ศาสตราจารย์ ดร.", "รองศาสตราจารย์ ดร.", "ผู้ช่วยศาสตราจารย์ ดร.", "อาจารย์ ดร.",
+    "ดร.", "ผศ.", "รศ.", "ศ.", "อ.",
+}
+
+
+def is_valid_person_name(name):
+    """Guard against importing contract codes, budget numbers, headers, or project titles as researcher names."""
+    if not name:
+        return False
+    text = re.sub(r"\s+", " ", str(name)).strip()
+    if len(text) < 3 or len(text) > 55:
+        return False
+    if text in INVALID_PERSON_TOKENS:
+        return False
+    if re.search(r"\d", text):
+        return False
+    if any(
+        bad in text
+        for bad in ("บาท", "เลขที่สัญญา", "โครงการละ", "ชื่อโครงการ", "KMUTNB-", "ทุนนักวิจัย", "ทุนวิจัย", "งบประมาณ")
+    ):
+        return False
+    return True
+
+
+THAI_SPELLING_TRANS = str.maketrans({
+    "ษ": "ส",
+    "ศ": "ส",
+    "ณ": "น",
+    "ฎ": "ด",
+    "ฏ": "ต",
+    "ฐ": "ท",
+    "ฑ": "ท",
+    "ฒ": "ท",
+    "ธ": "ท",
+    "ญ": "ย",
+    "ภ": "พ",
+    "ฬ": "ล",
+    "ฤ": "ร",
+})
+
+
+def thai_fuzzy_key(value):
+    """Build a phonetic/spelling-tolerant Thai comparison key (strips karan, tones, and interchangeable consonants)."""
+    norm = normalize_person_name(value)
+    if not norm or not re.search(r"[ก-๙]", norm):
+        return ""
+    # Strip Thai karan (e.g., ย์, ค์, ษ์, ศ์, ตร์, ธ์, ธุ์) and silent trailing ร after ช/ต (เพชร/เพ็ชร์)
+    key = re.sub(r"[ก-ฮ][\u0E31-\u0E3A]?์", "", norm)
+    key = key.replace("์", "")
+    key = re.sub(r"([ชต])ร(?=$)", r"\1", key)
+    # Strip tone marks & subtle vowel variations that commonly cause 1-char typos
+    key = re.sub(r"[่้๊๋็]", "", key)
+    key = key.translate(THAI_SPELLING_TRANS)
+    # Collapse repeated adjacent characters
+    key = re.sub(r"(.)\1+", r"\1", key)
+    return key
+
+
+def register_researcher_alias(cursor, researcher_id, alias_name, alias_type="alias"):
+    """Persist an alternate/former/spelling name pointing to a canonical researcher_id."""
+    if not researcher_id or not alias_name:
+        return
+    _, core = split_prefix_and_name(alias_name)
+    norm = normalize_person_name(core or alias_name)
+    if not norm or len(norm) < 4:
+        return
+    cursor.execute(
+        """
+        INSERT INTO researcher_aliases (researcher_id, alias_name, alias_norm, alias_type)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (alias_norm) DO UPDATE
+        SET researcher_id = EXCLUDED.researcher_id,
+            alias_type = CASE
+                WHEN researcher_aliases.alias_type = 'former_surname' THEN researcher_aliases.alias_type
+                ELSE EXCLUDED.alias_type
+            END;
+        """,
+        (researcher_id, (core or alias_name).strip(), norm, alias_type),
+    )
+
+
+def find_or_create_researcher(
+    cursor,
+    raw_name,
+    is_internal=True,
+    department_id=None,
+    cache=None,
+    stats=None,
+    is_current_staff=None,
+):
+    if not raw_name:
+        return None
+    cleaned_raw = re.sub(r"^\s*\d{5,}\s+", "", str(raw_name)).strip()
+    # Fix accidental space after single Thai character (e.g., 'ศ รีวิไล' -> 'ศรีวิไล')
+    cleaned_raw = re.sub(r"^([ก-ฮ])\s+([ก-ฮ][\u0E31-\u0E4E])", r"\1\2", cleaned_raw)
+    prefix, core_name = split_prefix_and_name(cleaned_raw)
+    if not is_valid_person_name(core_name):
         return None
     norm = normalize_person_name(core_name)
     if not norm:
         return None
 
-    if cache is not None and norm in cache:
-        res_id = cache[norm]
+    exact_map = cache["exact"] if (isinstance(cache, dict) and "exact" in cache) else (cache or {})
+    fuzzy_map = cache["fuzzy"] if (isinstance(cache, dict) and "fuzzy" in cache) else {}
+
+    res_id = exact_map.get(norm)
+    matched_via_fuzzy = False
+
+    # Safe Thai spelling-tolerant match (handles ษ/ศ, ย์, ค์, ณ/น, etc.)
+    fkey = thai_fuzzy_key(core_name)
+    if res_id is None and fkey and len(fkey) >= 6:
+        cand_id = fuzzy_map.get(fkey)
+        if cand_id is not None:
+            res_id = cand_id
+            matched_via_fuzzy = True
+
+    if res_id is not None:
         if department_id:
             cursor.execute(
                 "UPDATE researchers SET department_id = COALESCE(department_id, %s) WHERE id = %s",
@@ -446,34 +676,66 @@ def find_or_create_researcher(cursor, raw_name, is_internal=True, department_id=
                 "UPDATE researchers SET prefix_title = COALESCE(NULLIF(prefix_title, ''), %s) WHERE id = %s",
                 (prefix, res_id),
             )
+        if is_current_staff is True:
+            cursor.execute(
+                "UPDATE researchers SET is_current_staff = TRUE, is_internal = TRUE WHERE id = %s",
+                (res_id,),
+            )
+        if matched_via_fuzzy:
+            register_researcher_alias(cursor, res_id, core_name, alias_type="spelling")
+            exact_map[norm] = res_id
         return res_id
 
     has_thai = bool(re.search(r"[ก-๙]", core_name))
-    full_th = core_name if has_thai else core_name
+    full_th = core_name
     full_en = core_name if not has_thai else None
     cursor.execute(
         """
-        INSERT INTO researchers (prefix_title, full_name_th, full_name_en, department_id, is_internal)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO researchers (prefix_title, full_name_th, full_name_en, department_id, is_internal, is_current_staff)
+        VALUES (%s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
-        (prefix, full_th, full_en, department_id, is_internal),
+        (prefix, full_th, full_en, department_id, is_internal, bool(is_current_staff)),
     )
     res_id = cursor.fetchone()["id"]
-    if cache is not None:
-        cache[norm] = res_id
+    if isinstance(cache, dict):
+        if "exact" in cache:
+            cache["exact"][norm] = res_id
+            if fkey and len(fkey) >= 6:
+                cache["fuzzy"].setdefault(fkey, res_id)
+        else:
+            cache[norm] = res_id
+    if stats is not None:
+        stats["new_researchers"] = stats.get("new_researchers", 0) + 1
     return res_id
 
 
 def load_researcher_cache(cursor):
     cursor.execute("SELECT id, full_name_th, full_name_en FROM researchers")
-    cache = {}
+    exact_map = {}
+    fuzzy_map = {}
     for row in cursor.fetchall():
         for name in (row["full_name_th"], row["full_name_en"]):
             norm = normalize_person_name(name)
             if norm:
-                cache[norm] = row["id"]
-    return cache
+                exact_map[norm] = row["id"]
+            fkey = thai_fuzzy_key(name)
+            if fkey and len(fkey) >= 6 and fkey not in fuzzy_map:
+                fuzzy_map[fkey] = row["id"]
+
+    # Also load persisted former surnames / spelling aliases
+    try:
+        cursor.execute("SELECT researcher_id, alias_name, alias_norm FROM researcher_aliases")
+        for row in cursor.fetchall():
+            if row["alias_norm"]:
+                exact_map[row["alias_norm"]] = row["researcher_id"]
+            fkey = thai_fuzzy_key(row["alias_name"])
+            if fkey and len(fkey) >= 6 and fkey not in fuzzy_map:
+                fuzzy_map[fkey] = row["researcher_id"]
+    except Exception:
+        pass
+
+    return {"exact": exact_map, "fuzzy": fuzzy_map}
 
 
 def assign_publication_departments(cursor, publication_id):
@@ -523,7 +785,7 @@ def normalize_publication_type(value):
     return value
 
 
-def ingest_publication(cursor, values, dataset_type, source_row_id, filename, researcher_cache, sdg_map):
+def ingest_publication(cursor, values, dataset_type, source_row_id, filename, researcher_cache, sdg_map, stats=None):
     title_th = find_column(values, "ชื่อบทความประชุมวิชาการภาษาไทย", "ชื่อบทความภาษาไทย", "ชื่อบทความไทย", "ชื่อเรื่องไทย")
     title_en = find_column(values, "ชื่อบทความประชุมวิชาการenglish", "ชื่อบทความenglish", "ชื่อบทความอังกฤษ", "ชื่อเรื่องenglish")
     title = title_en or title_th or find_column(values, "ชื่อบทความ", "article title", "title")
@@ -533,12 +795,15 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
     doi = clean(find_column(values, "รหัสdoi", "doi"))
     accepted_date = parse_thai_date(find_column(values, "accepteddata", "accepteddate"))
     online_first_date = parse_thai_date(find_column(values, "onlinefirstdate"))
-    published_date = (
-        parse_thai_date(find_column(values, "publisheddate", "วันเดือนปีที่ตีพิมพ์", "วันที่ตีพิมพ์"))
-        or parse_thai_date(find_column(values, "วันที่เริ่มการประชุมพศ", "วันที่เริ่มการประชุม"))
-        or online_first_date
-        or accepted_date
-    )
+    raw_pub_date = parse_thai_date(find_column(values, "publisheddate", "วันเดือนปีที่ตีพิมพ์", "วันที่ตีพิมพ์"))
+    conf_start_date = parse_thai_date(find_column(values, "วันที่เริ่มการประชุมพศ", "วันที่เริ่มการประชุม"))
+    if raw_pub_date:
+        if raw_pub_date.month == 1 and raw_pub_date.day == 1 and conf_start_date and conf_start_date.year == raw_pub_date.year:
+            published_date = conf_start_date
+        else:
+            published_date = raw_pub_date
+    else:
+        published_date = conf_start_date or online_first_date or accepted_date
     year = (
         (published_date.year if published_date else None)
         or parse_year(find_column(values, "ปีที่ตีพิมพ์", "ปีพศ", "ปีคศ", "ปี"))
@@ -553,23 +818,62 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         else normalize_publication_type(find_column(values, "ประเภทบทความวารสาร", "ประเภทบทความ", "ประเภทผลงาน"))
     )
 
+    norm_title_cmp = re.sub(r"\s+", " ", title).strip().lower()
     cursor.execute(
-        """
+        r"""
         SELECT id FROM publications
         WHERE (%s IS NOT NULL AND NULLIF(TRIM(doi), '') IS NOT NULL AND LOWER(TRIM(doi)) = LOWER(TRIM(%s)))
-           OR (LOWER(TRIM(COALESCE(title_en, title_th, ''))) = LOWER(TRIM(%s))
-               AND (%s IS NULL OR EXTRACT(YEAR FROM published_date) = %s))
+           OR (LOWER(TRIM(REGEXP_REPLACE(COALESCE(NULLIF(TRIM(title_en), ''), title_th, ''), '\s+', ' ', 'g'))) = %s
+               AND publication_type = %s
+               AND (%s IS NULL OR published_date IS NULL OR EXTRACT(YEAR FROM published_date) = %s))
         LIMIT 1
         """,
-        (doi, doi, title, year, year),
+        (doi, doi, norm_title_cmp, pub_type, year, year),
     )
     existing = cursor.fetchone()
     if existing:
+        existing_id = existing["id"]
+        db_source = find_column(values, "ฐานข้อมูลบทความ", "แหล่งที่มาของข้อมูล")
+        grad_flag = (find_column(values, "ใช้จบการศึกษาเอง") or "N")[:1].upper()
+        quartile = normalize_quartile(find_column(values, "quartile"))
+        cursor.execute(
+            """
+            UPDATE publications
+            SET published_date = COALESCE(published_date, %s),
+                accepted_date = COALESCE(accepted_date, %s),
+                online_first_date = COALESCE(online_first_date, %s),
+                database_source = COALESCE(NULLIF(TRIM(database_source), ''), %s),
+                is_student_graduation = CASE WHEN is_student_graduation = 'Y' THEN 'Y' ELSE %s END,
+                quartile = COALESCE(NULLIF(TRIM(quartile), ''), %s),
+                updated_at = NOW()
+            WHERE id = %s
+              AND (
+                  published_date IS NULL
+                  OR accepted_date IS NULL
+                  OR online_first_date IS NULL
+                  OR NULLIF(TRIM(database_source), '') IS NULL
+                  OR (is_student_graduation <> 'Y' AND %s = 'Y')
+                  OR NULLIF(TRIM(quartile), '') IS NULL
+              )
+            """,
+            (published_date, accepted_date, online_first_date, db_source, grad_flag, quartile, existing_id, grad_flag),
+        )
+        for sdg_code in parse_sdg_tags(find_column(values, "sdg", "sdggoals")):
+            sdg_id = sdg_map.get(sdg_code)
+            if sdg_id:
+                cursor.execute(
+                    "INSERT INTO publication_sdgs (publication_id, sdg_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (existing_id, sdg_id),
+                )
+                if stats is not None and cursor.rowcount:
+                    stats["sdgs"] = stats.get("sdgs", 0) + cursor.rowcount
         cursor.execute(
             "INSERT INTO publication_source_rows (publication_id, source_row_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-            (existing["id"], source_row_id),
+            (existing_id, source_row_id),
         )
-        assign_publication_departments(cursor, existing["id"])
+        assign_publication_departments(cursor, existing_id)
+        if stats is not None:
+            stats["skipped_publications"] = stats.get("skipped_publications", 0) + 1
         return False
 
     journal_name = find_column(
@@ -579,6 +883,7 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         "ชื่อการประชุม",
         "เอกสารการประชุม",
         "วารสาร",
+        "journal",
     )
     issn = find_column(values, "issn")
     journal_id = None
@@ -590,6 +895,8 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         else:
             cursor.execute("INSERT INTO journals (journal_name, issn) VALUES (%s, %s) RETURNING id", (journal_name, issn))
             journal_id = cursor.fetchone()["id"]
+            if stats is not None:
+                stats["journals"] = stats.get("journals", 0) + 1
 
     quartile = normalize_quartile(find_column(values, "quartile"))
     percentile = parse_money(find_column(values, "percentile"))
@@ -637,6 +944,8 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         (publication_id, source_row_id),
     )
 
+    row_dept_id = upsert_department(cursor, find_column(values, "ภาควิชา", "department", "faculty"))
+
     # Link authors: prefer explicit internal vs external columns for accurate KPI 3.2
     internal_names = split_names(find_column(values, "นักวิจัยภายใน"))
     external_names = split_names(find_column(values, "นักวิจัยภายนอก"))
@@ -647,13 +956,20 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
         for n in external_names:
             author_pairs.append((n, False))
     else:
-        for n in split_names(find_column(values, "ทีมนักวิจัย", "รายชื่อผู้แต่ง", "authors")):
+        for n in split_names(find_column(values, "ทีมนักวิจัย", "รายชื่อผู้แต่ง", "ผู้แต่ง", "authors")):
             author_pairs.append((n, bool(re.search(r"[ก-๙]", n))))
 
     lead_id = None
     seen_res_ids = set()
     for order, (name, is_int) in enumerate(author_pairs, start=1):
-        res_id = find_or_create_researcher(cursor, name, is_internal=is_int, cache=researcher_cache)
+        res_id = find_or_create_researcher(
+            cursor,
+            name,
+            is_internal=is_int,
+            department_id=row_dept_id if is_int else None,
+            cache=researcher_cache,
+            stats=stats,
+        )
         if not res_id or res_id in seen_res_ids:
             continue
         seen_res_ids.add(res_id)
@@ -679,31 +995,174 @@ def ingest_publication(cursor, values, dataset_type, source_row_id, filename, re
                 "INSERT INTO publication_sdgs (publication_id, sdg_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                 (publication_id, sdg_id),
             )
+            if stats is not None and cursor.rowcount:
+                stats["sdgs"] = stats.get("sdgs", 0) + cursor.rowcount
 
     assign_publication_departments(cursor, publication_id)
     return True
 
 
-def classify_file(path, columns):
-    name = os.path.basename(path).lower()
+DATASET_TYPE_META = {
+    "internal_grant": {
+        "label_th": "ทุนวิจัยภายใน มจพ. / ทุนคณะฯ",
+        "category": "grant",
+        "route": "/projects",
+        "route_label": "ไปที่ทะเบียนทุนและโครงการวิจัย",
+    },
+    "external_grant": {
+        "label_th": "ทุนวิจัยภายนอก",
+        "category": "grant",
+        "route": "/projects",
+        "route_label": "ไปที่ทะเบียนทุนและโครงการวิจัย",
+    },
+    "journal_publication": {
+        "label_th": "บทความวารสาร (Journal Publication)",
+        "category": "publication",
+        "route": "/records",
+        "route_label": "ไปที่ทะเบียนผลงานตีพิมพ์",
+    },
+    "conference_publication": {
+        "label_th": "บทความประชุมวิชาการ (Conference Proceeding)",
+        "category": "publication",
+        "route": "/records",
+        "route_label": "ไปที่ทะเบียนผลงานตีพิมพ์",
+    },
+    "researcher": {
+        "label_th": "รายชื่อบุคลากรและนักวิจัย",
+        "category": "researcher",
+        "route": "/researchers",
+        "route_label": "ไปที่ทำเนียบคณาจารย์และนักวิจัย",
+    },
+    "publisher": {
+        "label_th": "รายชื่อสำนักพิมพ์ (ใน/นอกประเทศ)",
+        "category": "publisher",
+        "route": "/dashboard",
+        "route_label": "ไปที่แดชบอร์ดภาพรวม",
+    },
+    "research_unit": {
+        "label_th": "ข้อมูลหน่วยวิจัย / ตารางส่งงานแผน",
+        "category": "research_unit",
+        "route": "/dashboard",
+        "route_label": "ไปที่แดชบอร์ดภาพรวม",
+    },
+}
+
+
+def classify_file(path, columns, sheet_names=None, display_name=None):
+    """Content-first automatic classifier using column headers, sheet names, and original filename."""
+    name = (display_name or os.path.basename(path)).lower()
     folder = os.path.basename(os.path.dirname(path)).lower()
-    text = " ".join(str(column) for column in columns).lower()
-    if "publisher" in name:
+    cols_list = [str(column).strip().lower() for column in columns if column]
+    cols_norm = {normalize_key(c) for c in cols_list}
+    text = " ".join(cols_list)
+    sheets_list = [str(s).strip().lower() for s in (sheet_names or []) if s]
+    sheets_text = " ".join(sheets_list)
+
+    # 1. Publisher list (domestic/international)
+    if (
+        "publisher" in name
+        or "ส่วนงานที่จัดพิมพ์" in text
+        or ("ในประเทศ" in sheets_text and "นอกประเทศ" in sheets_text)
+    ):
         return "publisher"
-    if "หน่วยวิจัย" in name:
+
+    # 2. Research units / Plan report sheet
+    if (
+        "หน่วยวิจัย" in name
+        or "ส่งงานแผน" in name
+        or "หน่วยวิจัย" in text
+        or ("1. scopus" in sheets_text and "ร่วมมือ" in sheets_text)
+        or ("2.2.1" in text and "2.2.3" in text)
+    ):
         return "research_unit"
-    if "บุคลากร" in name:
-        return "researcher"
-    if "ประชุม" in folder or "proceeding" in name:
+
+    # 3. Conference proceedings (check BEFORE journal & grant because proceedings also contain DOI/โครงการที่เกี่ยวข้อง)
+    conference_col_signals = (
+        "ชื่อบทความประชุมวิชาการ",
+        "ประเภทบทความประชุมวิชาการ",
+        "ชื่อการประชุม",
+        "สถานที่จัดการประชุม",
+        "เอกสารการประชุม",
+        "วันที่เริ่มการประชุม",
+    )
+    if (
+        any(sig in text for sig in conference_col_signals)
+        or "proceeding" in sheets_text
+        or "conference" in sheets_text
+        or "proceeding" in name
+        or "ประชุม" in folder
+        or "ประชุมวิชาการ" in name
+    ):
         return "conference_publication"
-    if "วารสาร" in folder or "publication" in name:
+
+    # 4. Journal publications (covers official KMUTNB exports AND publication template / custom sheets)
+    journal_col_signals = (
+        "ชื่อบทความ",
+        "ประเภทบทความวารสาร",
+        "วารสาร/หนังสือ",
+        "ชื่อวารสาร",
+        "ฐานข้อมูลบทความ",
+        "quartile",
+        "percentile",
+        "scopus id",
+        "รหัส doi",
+        "issn",
+        "article title",
+        "paper title",
+        "journal name",
+        "journal_name",
+    )
+    if (
+        any(sig in text for sig in journal_col_signals)
+        or "doi" in cols_norm
+        or "journal" in cols_norm
+        or "publication" in sheets_text
+        or "publication" in name
+        or "วารสาร" in folder
+        or "วารสาร" in name
+    ):
         return "journal_publication"
-    if "ภาครัฐ/เอกชน" in text and "หน่วยงานที่ผ่านเรื่อง" in text:
+
+    # 5. External grants
+    if (
+        ("ภาครัฐ/เอกชน" in text and ("หน่วยงานที่ผ่านเรื่อง" in text or "แหล่งทุน" in text or "ชื่อโครงการ" in text))
+        or ("ภายนอก" in folder and ("โครงการ" in text or "งบประมาณ" in text))
+        or ("ภายนอก" in name and ("โครงการ" in text or "งบประมาณ" in text or "ทุน" in name))
+    ):
         return "external_grant"
-    if "ประเภททุน" in text or "งบประมาณสนับสนุน" in text:
-        return "internal_grant"
-    if "ทุนวิจัย" in folder or "ทุนวิจัย" in name or "เลขที่สัญญา" in text:
-        return "internal_grant" if "ภายนอก" not in folder else "external_grant"
+
+    # 6. Internal grants (KMUTNB internal / Faculty of Applied Science grants)
+    grant_col_signals = (
+        "เลขที่สัญญา",
+        "เลขที่สัญญารับทุน",
+        "เลขที่คำรับรอง",
+        "ประเภททุน",
+        "งบประมาณสนับสนุน",
+        "งบประมาณที่ได้รับ",
+        "ยอดเงินที่ได้รวม",
+        "โครงการทุนวิจัย",
+        "ชื่อโครงการ",
+        "ชื่ออาจารย์ที่ปรึกษา",
+        "ชื่อนักศึกษาผู้รับทุน",
+        "ชื่อนักวิจัยผู้รับทุน",
+    )
+    grant_sheet_re = re.compile(r"\b(ff|new|know|basic|phd|post[\s-]?doc)[\s-]*\d{2}\b", re.IGNORECASE)
+    if (
+        any(sig in text for sig in grant_col_signals)
+        or any(grant_sheet_re.search(s) for s in sheets_list)
+        or "ทุนวิจัย" in folder
+        or "ทุนวิจัย" in name
+    ):
+        return "external_grant" if ("ภายนอก" in folder or "ภายนอก" in name) else "internal_grant"
+
+    # 7. Faculty researchers / staff roster
+    has_person_cols = (
+        ("ชื่อ" in cols_norm and ("สกุล" in cols_norm or "นามสกุล" in cols_norm))
+        and ("ภาควิชา" in text or "หน่วยงาน" in text or "ตำแหน่ง" in text)
+    )
+    if "บุคลากร" in name or "researcher" in name or has_person_cols:
+        return "researcher"
+
     if any(keyword in text for keyword in KNOWN_HEADERS):
         return "research_dataset"
     return "unclassified"
@@ -797,7 +1256,7 @@ def profile(root):
     return result
 
 
-def import_workbooks(root, dry_run=False, paths=None, reset=False):
+def import_workbooks(root, dry_run=False, paths=None, reset=False, original_names=None):
     if not dry_run:
         initialize_database()
         if reset:
@@ -812,12 +1271,14 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                             publication_sdgs,
                             publications,
                             project_researchers,
+                            project_extensions,
                             research_projects,
                             funding_sources,
                             research_units,
                             publishers,
                             import_rows,
                             import_batches,
+                            researcher_aliases,
                             researchers,
                             departments,
                             journals
@@ -826,8 +1287,28 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                     )
                     conn.commit()
 
-    totals = {"files": 0, "rows": 0, "accepted": 0, "projects": 0, "publications": 0, "researchers": 0, "publishers": 0, "errors": 0}
+    totals = {
+        "files": 0,
+        "rows": 0,
+        "accepted": 0,
+        "projects": 0,
+        "skipped_projects": 0,
+        "total_budget": 0.0,
+        "publications": 0,
+        "skipped_publications": 0,
+        "journals": 0,
+        "sdgs": 0,
+        "researchers": 0,
+        "new_researchers": 0,
+        "publishers": 0,
+        "skipped_publishers": 0,
+        "research_units": 0,
+        "skipped_units": 0,
+        "errors": 0,
+        "sheets": [],
+    }
     raw_paths = list(paths) if paths is not None else sorted(iter_workbooks(root))
+    original_names = original_names or {}
 
     # Pre-scan & deduplicate by SHA-256 and prioritize master staff list first
     prepared = []
@@ -838,15 +1319,21 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
             continue
         seen_hashes.add(file_hash)
         rows = list(read_workbook(path))
-        dataset_type = classify_file(path, [col for _, _, _, cols in rows for col in cols])
-        prepared.append((dataset_priority(dataset_type), path, file_hash, dataset_type, rows))
+        display_name = original_names.get(path) or os.path.basename(path)
+        sheet_names = list(dict.fromkeys(sheet for sheet, _, _, _ in rows))
+        columns = [col for _, _, _, cols in rows for col in cols]
+        dataset_type = classify_file(path, columns, sheet_names=sheet_names, display_name=display_name)
+        prepared.append((dataset_priority(dataset_type), path, file_hash, dataset_type, rows, display_name, sheet_names))
 
     prepared.sort(key=lambda item: (item[0], item[1]))
 
-    for _, path, file_hash, dataset_type, rows in prepared:
-        relative = os.path.relpath(path, root)
-        filename = os.path.basename(path)
+    for _, path, file_hash, dataset_type, rows, display_name, sheet_names in prepared:
+        relative = original_names.get(path) or os.path.relpath(path, root)
+        filename = display_name
         totals["files"] += 1
+        for sh in sheet_names:
+            if sh not in totals["sheets"]:
+                totals["sheets"].append(sh)
         if dry_run:
             totals["rows"] += len(rows)
             print(json.dumps({"file": relative, "dataset_type": dataset_type, "rows": len(rows)}, ensure_ascii=False))
@@ -868,6 +1355,10 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                     (relative, dataset_type, file_hash, len(rows)),
                 )
                 batch_id = cursor.fetchone()["id"]
+
+                # When importing an authoritative staff roster, refresh current-staff flags cleanly
+                if dataset_type == "researcher":
+                    cursor.execute("UPDATE researchers SET is_current_staff = FALSE;")
 
                 for sheet, source_row, values, _ in rows:
                     raw = {str(key): json_value(value) for key, value in values.items()}
@@ -898,19 +1389,27 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                     if dataset_type == "researcher":
                         first_name = find_column(values, "ชื่อ")
                         last_name = find_column(values, "สกุล", "นามสกุล")
-                        display_name = " ".join(part for part in (first_name, last_name) if part)
-                        if display_name:
+                        display_person = " ".join(part for part in (first_name, last_name) if part)
+                        if display_person:
                             department = find_column(values, "ภาควิชา", "หน่วยงาน")
                             dept_id = upsert_department(cursor, department)
                             res_id = find_or_create_researcher(
-                                cursor, display_name, is_internal=True, department_id=dept_id, cache=researcher_cache
+                                cursor,
+                                display_person,
+                                is_internal=True,
+                                department_id=dept_id,
+                                cache=researcher_cache,
+                                stats=totals,
+                                is_current_staff=True,
                             )
                             if res_id:
                                 totals["researchers"] += 1
 
                     elif dataset_type in {"journal_publication", "conference_publication"}:
                         totals["publications"] += int(
-                            ingest_publication(cursor, values, dataset_type, row_id, filename, researcher_cache, sdg_map)
+                            ingest_publication(
+                                cursor, values, dataset_type, row_id, filename, researcher_cache, sdg_map, stats=totals
+                            )
                         )
 
                     elif dataset_type.endswith("grant"):
@@ -921,6 +1420,10 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                         project_code = clean_id_str(
                             find_column(values, "เลขที่สัญญารับทุน", "เลขที่สัญญา", "เลขที่คำรับรอง", "รหัสโครงการ", "proposalid")
                         )
+                        if not project_code:
+                            maybe_code = clean_id_str(find_column(values, "หัวหน้าโครงการ"))
+                            if maybe_code and re.fullmatch(r"\d{6,8}", maybe_code):
+                                project_code = maybe_code
                         year = (
                             parse_year(find_column(values, "ปีงบประมาณ"))
                             or parse_year(sheet)
@@ -928,6 +1431,9 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                             or parse_year(filename)
                         )
                         amount = find_grant_budget(values)
+                        grant_researchers = find_grant_researchers(values)
+                        if is_non_project_heading(project_title, project_code, amount, grant_researchers):
+                            continue
                         start_date = parse_thai_date(find_column(values, "เริ่มสัญญา"))
                         end_date = parse_thai_date(find_column(values, "สิ่นสุดสัญญา", "สิ้นสุดสัญญา"))
                         status = find_grant_status(values)
@@ -982,11 +1488,18 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                         if project_row:
                             project_id = project_row["id"]
                             totals["projects"] += 1
+                            if amount is not None:
+                                totals["total_budget"] += float(amount)
                             dept_id = upsert_department(cursor, find_column(values, "ภาควิชา"))
                             pi_names = split_names(find_grant_researchers(values))
                             for order, name in enumerate(pi_names, start=1):
                                 res_id = find_or_create_researcher(
-                                    cursor, name, is_internal=True, department_id=dept_id, cache=researcher_cache
+                                    cursor,
+                                    name,
+                                    is_internal=True,
+                                    department_id=dept_id,
+                                    cache=researcher_cache,
+                                    stats=totals,
                                 )
                                 if not res_id:
                                     continue
@@ -997,6 +1510,8 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                                     """,
                                     (project_id, res_id, "PI" if order == 1 else "Co-Researcher"),
                                 )
+                        else:
+                            totals["skipped_projects"] += 1
 
                     elif dataset_type == "research_unit":
                         unit_name = find_column(values, "หน่วยวิจัย", "ชื่อหน่วย", "ชื่อกลุ่ม")
@@ -1011,6 +1526,10 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                                 """,
                                 (unit_name, json.dumps(raw, ensure_ascii=False), row_id),
                             )
+                            if cursor.rowcount:
+                                totals["research_units"] += cursor.rowcount
+                            else:
+                                totals["skipped_units"] += 1
 
                     elif dataset_type == "publisher":
                         publisher = find_column(values, "ส่วนงานที่จัดพิมพ์", "publisher")
@@ -1022,22 +1541,28 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False):
                                 """,
                                 (publisher, "ในประเทศ" if "ในประเทศ" in sheet else "นอกประเทศ", row_id),
                             )
-                            totals["publishers"] += cursor.rowcount
+                            if cursor.rowcount:
+                                totals["publishers"] += cursor.rowcount
+                            else:
+                                totals["skipped_publishers"] += 1
 
-                rebuild_publication_departments(cursor)
+                if dataset_type in {"researcher", "journal_publication", "conference_publication"}:
+                    rebuild_publication_departments(cursor)
                 connection.commit()
 
         totals["rows"] += len(rows)
         print(json.dumps({"file": relative, "dataset_type": dataset_type, "rows": len(rows)}, ensure_ascii=False))
 
+    totals["total_budget"] = round(totals["total_budget"], 2)
     print(json.dumps({"summary": totals}, ensure_ascii=False))
     return totals
 
 
-def classify_workbook(path):
+def classify_workbook(path, display_name=None):
     rows = list(read_workbook(path))
+    sheet_names = list(dict.fromkeys(sheet for sheet, _, _, _ in rows))
     columns = [column for _, _, _, headers in rows for column in headers]
-    return classify_file(path, columns), len(rows)
+    return classify_file(path, columns, sheet_names=sheet_names, display_name=display_name), len(rows)
 
 
 if __name__ == "__main__":

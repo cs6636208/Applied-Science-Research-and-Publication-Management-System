@@ -118,6 +118,7 @@ type Publication = {
   authors: Author[];
   sdgs: SDG[];
   departments?: PublicationDepartment[];
+  unmapped_department_reason?: string | null;
 };
 
 const PAGE_SIZE = 25;
@@ -276,6 +277,22 @@ export default function RecordsPage() {
   const [selectedDepartment, setSelectedDepartment] = useState<string>("ALL");
   const [departments, setDepartments] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState<string>("ALL");
+  const [knownYears, setKnownYears] = useState<number[]>(() => {
+    const years = new Set<number>();
+    const cachedAll = getCached<Publication[]>("publications:default");
+    if (cachedAll) {
+      cachedAll.forEach((p) => {
+        if (p.publication_year) years.add(p.publication_year);
+      });
+    }
+    const cachedStats = getCached<{ yearly_trend?: { year?: number }[] }>("stats");
+    if (cachedStats?.yearly_trend) {
+      cachedStats.yearly_trend.forEach((item) => {
+        if (item.year) years.add(item.year);
+      });
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  });
   const [selectedSdg, setSelectedSdg] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -314,19 +331,33 @@ export default function RecordsPage() {
   } | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const q = params.get("search") || params.get("q");
-    const pubType = params.get("type") || params.get("publication_type");
-    const quartile = params.get("quartile");
-    const db = params.get("database_source") || params.get("db");
-    const dept = params.get("department");
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("search") || params.get("q");
+      const pubType = params.get("type") || params.get("publication_type");
+      const quartile = params.get("quartile");
+      const db = params.get("database_source") || params.get("db");
+      const dept = params.get("department");
+      const pubIdParam = params.get("pubId");
 
-    if (q) setSearchQuery(q);
-    if (pubType) setSelectedPublicationType(pubType);
-    if (quartile) setSelectedQuartile(quartile.toUpperCase());
-    if (db) setSelectedDatabase(db);
-    if (dept) setSelectedDepartment(dept);
-    setInitialized(true);
+      if (q) setSearchQuery(q);
+      if (pubType) setSelectedPublicationType(pubType);
+      if (quartile) setSelectedQuartile(quartile.toUpperCase());
+      if (db) setSelectedDatabase(db);
+      if (dept) setSelectedDepartment(dept);
+      if (pubIdParam && /^\d+$/.test(pubIdParam)) {
+        setModalDetailLoading(true);
+        fetch(apiUrl(`/api/publications/${pubIdParam}`))
+          .then((res) => (res.ok ? res.json() : null))
+          .then((fullData: Publication | null) => {
+            if (fullData) setActiveModalPub(fullData);
+          })
+          .catch(() => {})
+          .finally(() => setModalDetailLoading(false));
+      }
+      setInitialized(true);
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const fetchPublications = async (silent = false) => {
@@ -358,6 +389,19 @@ export default function RecordsPage() {
         const list = Array.isArray(data) ? data : [];
         setPublications(list);
         setCached(cacheKey, list);
+        if (list.length > 0) {
+          setKnownYears((prev) => {
+            const years = new Set<number>(prev);
+            let changed = false;
+            list.forEach((p: Publication) => {
+              if (p.publication_year && !years.has(p.publication_year)) {
+                years.add(p.publication_year);
+                changed = true;
+              }
+            });
+            return changed ? Array.from(years).sort((a, b) => b - a) : prev;
+          });
+        }
       } else if (!silent && !cached) {
         setPublications([]);
       }
@@ -371,15 +415,12 @@ export default function RecordsPage() {
 
   useEffect(() => {
     if (!initialized) return;
-    setCurrentPage(1);
     // 0ms immediate fetch when switching tabs/dropdowns; tiny 60ms debounce only while typing
-    if (!searchQuery.trim()) {
-      fetchPublications();
-      return;
-    }
+    const delay = searchQuery.trim() ? 60 : 0;
     const timer = setTimeout(() => {
-      fetchPublications();
-    }, 60);
+      setCurrentPage(1);
+      void fetchPublications();
+    }, delay);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -412,8 +453,32 @@ export default function RecordsPage() {
       });
   };
 
+  const fetchAllYears = () => {
+    fetch(apiUrl("/api/stats"))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.yearly_trend && Array.isArray(data.yearly_trend)) {
+          setCached("stats", data);
+          setKnownYears((prev) => {
+            const years = new Set<number>(prev);
+            data.yearly_trend.forEach((item: { year?: number }) => {
+              if (typeof item.year === "number" && item.year > 1900) {
+                years.add(item.year);
+              }
+            });
+            return Array.from(years).sort((a, b) => b - a);
+          });
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
-    fetchDepartments();
+    const timer = setTimeout(() => {
+      fetchDepartments();
+      fetchAllYears();
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   useRealtimeRefresh(["publications", "researchers", "import", "database"], () => {
@@ -421,6 +486,7 @@ export default function RecordsPage() {
       fetchPublications(true);
     }
     fetchDepartments();
+    fetchAllYears();
   });
 
   useEffect(() => {
@@ -430,12 +496,16 @@ export default function RecordsPage() {
   }, [feedbackToast]);
 
   const availableYears = useMemo(() => {
-    const years = new Set<number>();
+    const years = new Set<number>(knownYears);
     publications.forEach((p) => {
       if (p.publication_year) years.add(p.publication_year);
     });
+    if (selectedYear !== "ALL") {
+      const parsed = Number(selectedYear);
+      if (!Number.isNaN(parsed) && parsed > 1900) years.add(parsed);
+    }
     return Array.from(years).sort((a, b) => b - a);
-  }, [publications]);
+  }, [knownYears, publications, selectedYear]);
 
   const summaryStats = useMemo(() => {
     let journalCount = 0;
@@ -779,9 +849,23 @@ export default function RecordsPage() {
           </div>
         </div>
 
-        {/* Live Summary Strip */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="surface-card rounded-xl p-4">
+        {/* Live Summary Strip (Clickable Quick Filters) */}
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPublicationType("ALL");
+              setSelectedQuartile("ALL");
+              setSelectedCollab("ALL");
+            }}
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-gray-400 ${
+              selectedPublicationType === "ALL" &&
+              selectedQuartile === "ALL" &&
+              selectedCollab === "ALL"
+                ? "ring-1 ring-gray-300"
+                : ""
+            }`}
+          >
             <div className="text-[11px] font-medium text-gray-500">ผลงานตามเงื่อนไข</div>
             <div className="mt-1 font-heading text-2xl font-bold text-gray-900 tabular-nums">
               {loading ? "—" : summaryStats.total.toLocaleString()}
@@ -790,35 +874,123 @@ export default function RecordsPage() {
               วารสาร {summaryStats.journalCount.toLocaleString()} • ประชุมวิชาการ{" "}
               {summaryStats.proceedingCount.toLocaleString()}
             </div>
-          </div>
+          </button>
 
-          <div className="surface-card rounded-xl p-4">
-            <div className="text-[11px] font-medium text-gray-500">บทความระดับ Tier Q1</div>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedPublicationType((prev) =>
+                prev === "Journal Article" ? "ALL" : "Journal Article"
+              )
+            }
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-blue-300 ${
+              selectedPublicationType === "Journal Article"
+                ? "border-blue-400 bg-blue-50/45 ring-1 ring-blue-300"
+                : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-gray-500">
+              <span>บทความวารสาร</span>
+              {selectedPublicationType === "Journal Article" && (
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                  กำลังกรอง
+                </span>
+              )}
+            </div>
+            <div className="mt-1 font-heading text-2xl font-bold text-blue-700 tabular-nums">
+              {loading ? "—" : summaryStats.journalCount.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">
+              Journal Article • คลิกเพื่อดูรายการ
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedPublicationType((prev) =>
+                prev === "Conference Proceeding" ? "ALL" : "Conference Proceeding"
+              )
+            }
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-amber-300 ${
+              selectedPublicationType === "Conference Proceeding"
+                ? "border-amber-400 bg-amber-50/45 ring-1 ring-amber-300"
+                : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-gray-500">
+              <span>บทความประชุมวิชาการ</span>
+              {selectedPublicationType === "Conference Proceeding" && (
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                  กำลังกรอง
+                </span>
+              )}
+            </div>
+            <div className="mt-1 font-heading text-2xl font-bold text-amber-700 tabular-nums">
+              {loading ? "—" : summaryStats.proceedingCount.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-500">
+              Conference Paper / Proceeding • คลิกเพื่อดูรายการ
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedQuartile((prev) => (prev === "Q1" ? "ALL" : "Q1"))
+            }
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-emerald-300 ${
+              selectedQuartile === "Q1"
+                ? "border-emerald-400 bg-emerald-50/40 ring-1 ring-emerald-300"
+                : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-gray-500">
+              <span>บทความระดับ Tier Q1</span>
+              {selectedQuartile === "Q1" && (
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                  กำลังกรอง
+                </span>
+              )}
+            </div>
             <div className="mt-1 font-heading text-2xl font-bold text-emerald-700 tabular-nums">
               {loading ? "—" : summaryStats.q1Count.toLocaleString()}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-500">
               {summaryStats.total > 0
-                ? `คิดเป็น ${Math.round((summaryStats.q1Count / summaryStats.total) * 100)}% ของผลลัพธ์`
+                ? `คิดเป็น ${Math.round((summaryStats.q1Count / summaryStats.total) * 100)}% ของผลลัพธ์ • คลิกเพื่อกรอง`
                 : "ควอไทล์ที่ 1"}
             </div>
-          </div>
+          </button>
 
-          <div className="surface-card rounded-xl p-4">
-            <div className="text-[11px] font-medium text-gray-500">ร่วมมือผู้วิจัยภายนอก/ต่างชาติ</div>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedCollab((prev) =>
+                prev === "EXTERNAL_COAUTHOR" ? "ALL" : "EXTERNAL_COAUTHOR"
+              )
+            }
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-orange-300 ${
+              selectedCollab === "EXTERNAL_COAUTHOR"
+                ? "border-orange-400 bg-orange-50/40 ring-1 ring-orange-300"
+                : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-gray-500">
+              <span>ร่วมมือผู้วิจัยภายนอก/ต่างชาติ</span>
+              {selectedCollab === "EXTERNAL_COAUTHOR" && (
+                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                  กำลังกรอง
+                </span>
+              )}
+            </div>
             <div className="mt-1 font-heading text-2xl font-bold text-[#C2410C] tabular-nums">
               {loading ? "—" : summaryStats.extCollabCount.toLocaleString()}
             </div>
-            <div className="mt-0.5 text-[11px] text-gray-500">มีผู้แต่งร่วมภายนอก มจพ.</div>
-          </div>
-
-          <div className="surface-card rounded-xl p-4">
-            <div className="text-[11px] font-medium text-gray-500">บทความประชุมวิชาการ</div>
-            <div className="mt-1 font-heading text-2xl font-bold text-amber-700 tabular-nums">
-              {loading ? "—" : summaryStats.proceedingCount.toLocaleString()}
+            <div className="mt-0.5 text-[11px] text-gray-500">
+              มีผู้แต่งร่วมภายนอก มจพ. • คลิกเพื่อกรอง
             </div>
-            <div className="mt-0.5 text-[11px] text-gray-500">Conference Paper / Proceeding</div>
-          </div>
+          </button>
         </section>
 
         {/* Search & Filter Panel */}
@@ -888,6 +1060,7 @@ export default function RecordsPage() {
                     {department}
                   </option>
                 ))}
+                <option value="UNASSIGNED">ยังไม่ระบุภาควิชา (ดูสาเหตุ)</option>
               </select>
 
               <select
@@ -1068,18 +1241,28 @@ export default function RecordsPage() {
                           </span>
                         )}
 
-                        {pub.departments?.slice(0, 2).map((department) => (
+                        {pub.departments && pub.departments.length > 0 ? (
+                          pub.departments.slice(0, 3).map((department) => (
+                            <span
+                              key={department.name}
+                              className={`rounded border px-2 py-0.5 text-[11px] ${
+                                department.is_primary
+                                  ? "border-orange-200 bg-orange-50 text-[#C2410C] font-medium"
+                                  : "border-gray-200 bg-gray-50 text-gray-600"
+                              }`}
+                            >
+                              {department.name}
+                            </span>
+                          ))
+                        ) : pub.unmapped_department_reason ? (
                           <span
-                            key={department.name}
-                            className={`rounded border px-2 py-0.5 text-[11px] ${
-                              department.is_primary
-                                ? "border-orange-200 bg-orange-50 text-[#C2410C] font-medium"
-                                : "border-gray-200 bg-gray-50 text-gray-600"
-                            }`}
+                            title={pub.unmapped_department_reason}
+                            className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50/80 px-2 py-0.5 text-[11px] font-medium text-amber-900"
                           >
-                            {department.name}
+                            <AlertCircle className="h-3 w-3 text-amber-600 shrink-0" />
+                            <span>ระบุภาควิชาไม่ได้: {pub.unmapped_department_reason}</span>
                           </span>
-                        ))}
+                        ) : null}
 
                         {pub.publication_year && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 ml-auto sm:ml-0">
@@ -1331,6 +1514,13 @@ export default function RecordsPage() {
                   {activeModalPub.title_th &&
                     activeModalPub.title_th !== activeModalPub.title_en && (
                       <p className="text-xs text-gray-500">{activeModalPub.title_th}</p>
+                    )}
+                  {(!activeModalPub.departments || activeModalPub.departments.length === 0) &&
+                    activeModalPub.unmapped_department_reason && (
+                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900">
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span>ระบุภาควิชาไม่ได้: {activeModalPub.unmapped_department_reason}</span>
+                      </div>
                     )}
                 </div>
                 <button

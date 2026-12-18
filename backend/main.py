@@ -4,7 +4,6 @@ import logging
 import os
 import re
 import tempfile
-from contextlib import contextmanager
 
 from io import BytesIO
 import queue
@@ -341,51 +340,56 @@ def normalize_quartile(q_val):
 
 
 def parse_sdg_tags(sdg_val):
-    """Parse SDG goals from text, e.g. 'SDG 3, 7', 'SDG-3', '3, 7, 11', 'SDG3'"""
-    if not sdg_val:
-        return []
-    sdg_str = str(sdg_val).strip()
-    # Find all numbers that are between 1 and 17
-    numbers = re.findall(r"(?:SDG[-\s]*)?(\b[1-9]\b|\b1[0-7]\b)", sdg_str, re.IGNORECASE)
-    sdg_codes = []
-    for num in set(numbers):
-        try:
-            val = int(num)
-            if 1 <= val <= 17:
-                sdg_codes.append(f"SDG-{val}")
-        except ValueError:
-            pass
-    return sorted(sdg_codes)
+    """Parse SDG goals from numbers ('SDG 3, 7'), Thai UN descriptions, or English names."""
+    from research_importer import parse_sdg_tags as _parse_sdg_tags
+    return _parse_sdg_tags(sdg_val)
+
+
+def compute_unmapped_department_reason(item):
+    """Explain why a publication could not be matched to any of the 8 official departments."""
+    if item.get("departments"):
+        return None
+    from research_importer import split_prefix_and_name
+
+    authors = item.get("authors") or []
+    internals = [a for a in authors if a.get("is_internal") is not False]
+    if not internals:
+        return "ไม่มีข้อมูลผู้วิจัยภายในในรายการบทความ"
+
+    has_thai_internal = False
+    for a in internals:
+        raw_name = a.get("full_name_th") or a.get("full_name_en") or ""
+        _, core = split_prefix_and_name(raw_name)
+        if re.search(r"[\u0E00-\u0E7F]", core):
+            has_thai_internal = True
+            break
+
+    if not has_thai_internal:
+        return "ชื่อผู้วิจัยภายในเป็นภาษาอังกฤษล้วน (ไม่นำชื่อภาษาอังกฤษมาจับคู่ภาควิชา)"
+    return "ไม่พบชื่อผู้วิจัยภายในในทำเนียบบุคลากรปัจจุบัน (อาจเกษียณ ลาออก ย้ายหน่วยงาน หรืออยู่ต่างคณะ)"
 
 
 def split_authors(authors_str):
-    """Split author names from comma, semicolon, newline, or 'and' separated string"""
+    """Split author names from comma, semicolon, newline, or 'and' separated string and strip Thai/EN prefixes first."""
     if not authors_str:
         return []
+    from research_importer import split_prefix_and_name
+
     raw = str(authors_str).strip()
-    # Replace separators
     raw = raw.replace(";", ",").replace("\n", ",")
-    # Split by ' and ' if it separates authors
-    parts = re.split(r",|\s+and\s+", raw)
+    parts = re.split(r",|\s+and\s+|\s+และ\s+", raw)
     results = []
-    prefix_patterns = r"^(ผศ\.ดร\.|รศ\.ดร\.|ศ\.ดร\.|อ\.ดร\.|ดร\.|ผศ\.|รศ\.|ศ\.|อาจารย์|Assoc\.?\s*Prof\.?\s*Dr\.?|Asst\.?\s*Prof\.?\s*Dr\.?|Prof\.?\s*Dr\.?|Dr\.?|Prof\.?|Assoc\.?\s*Prof\.?|Asst\.?\s*Prof\.?|Mr\.?|Mrs\.?|Ms\.?)\s*"
 
     for p in parts:
         cleaned = p.strip()
         if not cleaned or len(cleaned) < 2:
             continue
-        # Extract title prefix if present
-        match = re.match(prefix_patterns, cleaned, re.IGNORECASE)
-        prefix = ""
-        name = cleaned
-        if match:
-            prefix = match.group(0).strip()
-            name = cleaned[match.end():].strip()
-        
-        # Decide if Thai or English
+        prefix, name = split_prefix_and_name(cleaned)
+        if not name or len(name) < 2:
+            continue
         has_thai = bool(re.search(r"[\u0E00-\u0E7F]", name))
         results.append({
-            "prefix": prefix,
+            "prefix": prefix or "",
             "name": name,
             "full_name_th": name if has_thai else "",
             "full_name_en": name if not has_thai else "",
@@ -789,8 +793,14 @@ def sync_publication_authors(cur, pub_id, authors_list):
             continue
         res_id = item.get("researcher_id")
         if not res_id:
-            name_th = clean_str(item.get("full_name_th") or item.get("name") or "")
-            name_en = clean_str(item.get("full_name_en") or "")
+            from research_importer import normalize_person_name, split_prefix_and_name
+
+            raw_th = clean_str(item.get("full_name_th") or item.get("name") or "")
+            raw_en = clean_str(item.get("full_name_en") or "")
+            p_th, name_th = split_prefix_and_name(raw_th or "")
+            p_en, name_en = split_prefix_and_name(raw_en or "")
+            name_th = clean_str(name_th)
+            name_en = clean_str(name_en)
             if not name_th and not name_en:
                 continue
             cur.execute("""
@@ -800,10 +810,18 @@ def sync_publication_authors(cur, pub_id, authors_list):
                 LIMIT 1;
             """, (name_th or "", name_en or ""))
             found = cur.fetchone()
+            if not found:
+                norm_lookup = normalize_person_name(name_th or name_en or "")
+                if norm_lookup:
+                    cur.execute(
+                        "SELECT researcher_id AS id FROM researcher_aliases WHERE alias_norm = %s LIMIT 1;",
+                        (norm_lookup,),
+                    )
+                    found = cur.fetchone()
             if found:
                 res_id = found["id"]
             else:
-                prefix = clean_str(item.get("prefix_title"))
+                prefix = clean_str(item.get("prefix_title")) or p_th or p_en
                 is_internal = item.get("is_internal", True)
                 cur.execute("""
                     INSERT INTO researchers (prefix_title, full_name_th, full_name_en, is_internal)
@@ -1018,8 +1036,11 @@ def get_publications():
             params.append(quartile)
 
         if publication_type and publication_type != "ALL":
-            query += " AND p.publication_type = %s"
-            params.append(publication_type)
+            if publication_type == "Journal Article":
+                query += " AND (p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%')"
+            else:
+                query += " AND p.publication_type = %s"
+                params.append(publication_type)
 
         if database_source and database_source.upper() != "ALL":
             query += " AND p.database_source ILIKE %s"
@@ -1038,16 +1059,25 @@ def get_publications():
             query += " AND UPPER(TRIM(COALESCE(p.is_student_graduation, ''))) = 'Y'"
 
         if department and department != "ALL":
-            query += """
-                AND EXISTS (
-                    SELECT 1
-                    FROM publication_departments pd_filter
-                    JOIN departments d_filter ON pd_filter.department_id = d_filter.id
-                    WHERE pd_filter.publication_id = p.id
-                    AND d_filter.name = %s
-                )
-            """
-            params.append(department)
+            if department.upper() == "UNASSIGNED":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                """
+            else:
+                query += """
+                    AND EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        JOIN departments d_filter ON pd_filter.department_id = d_filter.id
+                        WHERE pd_filter.publication_id = p.id
+                        AND d_filter.name = %s
+                    )
+                """
+                params.append(department)
 
         if year and year != "ALL":
             try:
@@ -1087,6 +1117,7 @@ def get_publications():
                             item[date_col] = item[date_col].isoformat()
                     if item.get("percentile") is not None:
                         item["percentile"] = float(item["percentile"])
+                    item["unmapped_department_reason"] = compute_unmapped_department_reason(item)
                     records.append(item)
                 return jsonify(records)
     except Exception as e:
@@ -1232,6 +1263,7 @@ def get_publication_by_id(pub_id):
                                     "deadline_alert_text": full_proj.get("deadline_alert_text"),
                                 }
                     item["linked_project"] = linked_project
+                    item["unmapped_department_reason"] = compute_unmapped_department_reason(item)
                     return jsonify(item)
                 return jsonify({"error": "Publication not found"}), 404
     except Exception as e:
@@ -1322,6 +1354,7 @@ def create_publication():
                 lead_researcher_id = sync_publication_authors(cur, new_pub_id, data.get("authors"))
                 if lead_researcher_id:
                     cur.execute("UPDATE publications SET lead_researcher_id = %s WHERE id = %s;", (lead_researcher_id, new_pub_id))
+                sync_publication_departments(cur, new_pub_id)
 
                 # Sync SDGs
                 sync_publication_sdgs(cur, new_pub_id, data.get("sdgs"))
@@ -1451,6 +1484,8 @@ def update_publication(pub_id):
                     lead_id = sync_publication_authors(cur, pub_id, data["authors"])
                     if lead_id:
                         cur.execute("UPDATE publications SET lead_researcher_id = %s WHERE id = %s;", (lead_id, pub_id))
+                    cur.execute("DELETE FROM publication_departments WHERE publication_id = %s;", (pub_id,))
+                    sync_publication_departments(cur, pub_id)
 
                 # Update SDGs if passed
                 if "sdgs" in data:
@@ -1603,20 +1638,32 @@ def export_publications():
             params.append(quartile)
 
         if publication_type and publication_type != "ALL":
-            query += " AND p.publication_type = %s"
-            params.append(publication_type)
+            if publication_type == "Journal Article":
+                query += " AND (p.publication_type NOT ILIKE '%%proceeding%%' AND p.publication_type NOT ILIKE '%%conference%%' AND p.publication_type NOT ILIKE '%%chapter%%')"
+            else:
+                query += " AND p.publication_type = %s"
+                params.append(publication_type)
 
         if department and department != "ALL":
-            query += """
-                AND EXISTS (
-                    SELECT 1
-                    FROM publication_departments pd_filter
-                    JOIN departments d_filter ON pd_filter.department_id = d_filter.id
-                    WHERE pd_filter.publication_id = p.id
-                    AND d_filter.name = %s
-                )
-            """
-            params.append(department)
+            if department.upper() == "UNASSIGNED":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                """
+            else:
+                query += """
+                    AND EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        JOIN departments d_filter ON pd_filter.department_id = d_filter.id
+                        WHERE pd_filter.publication_id = p.id
+                        AND d_filter.name = %s
+                    )
+                """
+                params.append(department)
 
         if year and year != "ALL":
             try:
@@ -2530,75 +2577,182 @@ def get_dashboard_analytics():
 
 @app.route("/api/upload", methods=["POST"])
 def upload_file():
-    """Upload and parse Excel file into relational schema"""
+    """Unified smart Excel upload: auto-detects dataset type from headers/sheets/filename and ingests."""
     if "file" not in request.files:
-        return jsonify({"error": "No file provided"}), 400
+        return jsonify({"error": "กรุณาเลือกไฟล์ที่ต้องการนำเข้า"}), 400
 
     file = request.files["file"]
-    if file.filename == "":
-        return jsonify({"error": "No file selected"}), 400
+    if not file.filename:
+        return jsonify({"error": "ไม่พบชื่อไฟล์ที่เลือก"}), 400
 
-    if not file.filename.endswith((".xls", ".xlsx")):
-        return jsonify({"error": "Only Excel files (.xlsx, .xls) are supported"}), 400
+    original_filename = os.path.basename(file.filename.replace("\\", "/")).strip()
+    _, ext = os.path.splitext(original_filename)
+    ext = ext.lower()
+    if ext not in (".xls", ".xlsx"):
+        return jsonify({"error": "รองรับเฉพาะไฟล์ Excel (.xlsx, .xls) เท่านั้น"}), 400
 
     try:
-        filename = secure_filename(file.filename)
-        file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
-        file.save(file_path)
-        logger.info(f"File saved to: {file_path}")
+        import uuid
 
-        # Grant workbooks have multi-row headers and multiple year sheets.
-        # Route them through the domain importer; publication uploads retain
-        # the existing CRUD-compatible ingestion path below.
-        from research_importer import classify_workbook, import_workbooks
-        dataset_type, source_rows = classify_workbook(file_path)
-        if dataset_type in {"internal_grant", "external_grant", "researcher", "research_unit", "publisher"}:
+        safe_stem = secure_filename(os.path.splitext(original_filename)[0]) or "upload"
+        disk_filename = f"{uuid.uuid4().hex[:10]}_{safe_stem}{ext}"
+        file_path = os.path.join(app.config["UPLOAD_FOLDER"], disk_filename)
+        file.save(file_path)
+        logger.info(f"File '{original_filename}' saved to: {file_path}")
+
+        from research_importer import DATASET_TYPE_META, classify_workbook, import_workbooks
+
+        dataset_type, source_rows = classify_workbook(file_path, display_name=original_filename)
+        logger.info(f"Auto-classified '{original_filename}' as '{dataset_type}' ({source_rows} rows)")
+
+        supported_types = {
+            "internal_grant",
+            "external_grant",
+            "journal_publication",
+            "conference_publication",
+            "researcher",
+            "publisher",
+            "research_unit",
+        }
+
+        if dataset_type in supported_types:
             if not source_rows:
-                return jsonify({"error": "ไม่พบแถวข้อมูลที่รองรับในไฟล์"}), 400
-            grant_stats = import_workbooks(
+                return jsonify({"error": "ไม่พบแถวข้อมูลที่รองรับในไฟล์ Excel นี้"}), 400
+
+            imp = import_workbooks(
                 app.config["UPLOAD_FOLDER"],
                 paths=[file_path],
+                original_names={file_path: original_filename},
             )
-            grant_response = {
-                "success": True,
-                "message": (
-                    f"นำเข้าข้อมูลสำเร็จ: เพิ่มโครงการ {grant_stats['projects']} รายการ, "
-                    f"ประมวลผลแถว {grant_stats['rows']} รายการ, "
-                    f"ข้ามแถวซ้ำ {grant_stats['rows'] - grant_stats['accepted']} รายการ"
-                ),
-                "dataset_type": dataset_type,
-                "stats": grant_stats,
-                "count": grant_stats["projects"],
-            }
-            realtime_broker.publish(
-                entity="import",
-                action="uploaded",
-                summary=f"นำเข้าไฟล์ทุนวิจัยสำเร็จ (+{grant_stats['projects']} โครงการ)",
-                meta={"dataset_type": dataset_type, "projects": grant_stats["projects"]},
+            meta = DATASET_TYPE_META.get(
+                dataset_type,
+                {
+                    "label_th": "ชุดข้อมูลงานวิจัย",
+                    "category": "other",
+                    "route": "/dashboard",
+                    "route_label": "ไปที่แดชบอร์ดภาพรวม",
+                },
             )
-            return jsonify(grant_response)
 
-        # Parse Excel
-        df = parse_uploaded_file(file_path, filename)
-        logger.info(f"Parsed {len(df)} rows from Excel")
+            skipped_rows = max(0, imp["rows"] - imp["accepted"])
+            # Enrich stats with backwards-compatible publication aliases as well
+            unified_stats = {
+                **imp,
+                "skipped_rows": skipped_rows,
+                "inserted_publications": imp["publications"],
+                "inserted_researchers": imp["new_researchers"],
+                "inserted_journals": imp["journals"],
+                "inserted_sdgs": imp["sdgs"],
+            }
+
+            if dataset_type in {"internal_grant", "external_grant"}:
+                primary_count = imp["projects"]
+                budget_txt = (
+                    f", งบประมาณรวม {imp['total_budget']:,.0f} บาท"
+                    if imp.get("total_budget", 0) > 0
+                    else ""
+                )
+                message = (
+                    f"ตรวจพบประเภท: {meta['label_th']} — เพิ่มโครงการใหม่ {imp['projects']:,} รายการ, "
+                    f"ประมวลผล {imp['rows']:,} แถว, ข้ามรายการซ้ำ {imp['skipped_projects']:,} รายการ{budget_txt}"
+                )
+                rt_entity = "projects"
+                rt_summary = f"นำเข้า{meta['label_th']}สำเร็จ (+{imp['projects']:,} โครงการ)"
+            elif dataset_type in {"journal_publication", "conference_publication"}:
+                primary_count = imp["publications"]
+                message = (
+                    f"ตรวจพบประเภท: {meta['label_th']} — เพิ่มบทความใหม่ {imp['publications']:,} รายการ, "
+                    f"ข้ามรายการซ้ำ {imp['skipped_publications']:,} รายการ, "
+                    f"วารสารใหม่ {imp['journals']:,} แห่ง, นักวิจัยใหม่ {imp['new_researchers']:,} ท่าน"
+                )
+                rt_entity = "publications"
+                rt_summary = f"นำเข้า{meta['label_th']}สำเร็จ (+{imp['publications']:,} บทความ)"
+            elif dataset_type == "researcher":
+                primary_count = imp["new_researchers"] or imp["researchers"]
+                updated_existing = max(0, imp["researchers"] - imp["new_researchers"])
+                message = (
+                    f"ตรวจพบประเภท: {meta['label_th']} — เพิ่มบุคลากรใหม่ {imp['new_researchers']:,} ท่าน, "
+                    f"อัปเดตข้อมูลที่มีอยู่แล้ว {updated_existing:,} ท่าน (จาก {imp['rows']:,} แถว)"
+                )
+                rt_entity = "researchers"
+                rt_summary = f"นำเข้าข้อมูลบุคลากรสำเร็จ (+{imp['new_researchers']:,} ท่านใหม่)"
+            elif dataset_type == "publisher":
+                primary_count = imp["publishers"]
+                message = (
+                    f"ตรวจพบประเภท: {meta['label_th']} — เพิ่มสำนักพิมพ์ใหม่ {imp['publishers']:,} แห่ง, "
+                    f"ข้ามรายการซ้ำ {imp['skipped_publishers']:,} แห่ง (จาก {imp['rows']:,} แถว)"
+                )
+                rt_entity = "import"
+                rt_summary = f"นำเข้าข้อมูลสำนักพิมพ์สำเร็จ (+{imp['publishers']:,} แห่ง)"
+            else:  # research_unit
+                primary_count = imp["research_units"]
+                message = (
+                    f"ตรวจพบประเภท: {meta['label_th']} — เพิ่มรายการใหม่ {imp['research_units']:,} รายการ, "
+                    f"ข้ามรายการซ้ำ {imp['skipped_units']:,} รายการ (จาก {imp['rows']:,} แถว)"
+                )
+                rt_entity = "import"
+                rt_summary = f"นำเข้าข้อมูลหน่วยวิจัยสำเร็จ (+{imp['research_units']:,} รายการ)"
+
+            realtime_broker.publish(
+                entity=rt_entity,
+                action="uploaded",
+                summary=rt_summary,
+                meta={"dataset_type": dataset_type, "count": primary_count, "filename": original_filename},
+            )
+
+            return jsonify({
+                "success": True,
+                "original_filename": original_filename,
+                "dataset_type": dataset_type,
+                "dataset_label_th": meta["label_th"],
+                "category": meta["category"],
+                "route": meta["route"],
+                "route_label": meta["route_label"],
+                "sheets": imp.get("sheets", []),
+                "message": message,
+                "stats": unified_stats,
+                "count": primary_count,
+            })
+
+        # Fallback for generic / custom publication spreadsheets
+        df = parse_uploaded_file(file_path, original_filename)
+        logger.info(f"Fallback parsed {len(df)} rows from '{original_filename}'")
 
         if df.empty:
-            return jsonify({"error": "No valid data found in Excel file"}), 400
+            return jsonify({"error": "ไม่สามารถแยกประเภทหรืออ่านข้อมูลที่รองรับจากไฟล์ Excel นี้ได้"}), 400
 
-        # Ingest to database
         stats = ingest_dataframe_to_db(df)
+        fallback_meta = DATASET_TYPE_META["journal_publication"]
 
         realtime_broker.publish(
-            entity="import",
+            entity="publications",
             action="uploaded",
-            summary=f"นำเข้าไฟล์ผลงานตีพิมพ์สำเร็จ (+{stats['inserted_publications']} บทความ)",
-            meta={"inserted_publications": stats["inserted_publications"]},
+            summary=f"นำเข้าไฟล์ผลงานตีพิมพ์สำเร็จ (+{stats['inserted_publications']:,} บทความ)",
+            meta={"dataset_type": "journal_publication", "inserted_publications": stats["inserted_publications"]},
         )
 
         return jsonify({
             "success": True,
-            "message": f"นำเข้าข้อมูลสำเร็จ: เพิ่มบทความ {stats['inserted_publications']} รายการ, ข้ามรายการซ้ำ {stats['skipped_publications']} รายการ, วารสารใหม่ {stats['inserted_journals']} รายการ, นักวิจัยใหม่ {stats['inserted_researchers']} รายการ",
-            "stats": stats,
+            "original_filename": original_filename,
+            "dataset_type": "journal_publication",
+            "dataset_label_th": fallback_meta["label_th"],
+            "category": fallback_meta["category"],
+            "route": fallback_meta["route"],
+            "route_label": fallback_meta["route_label"],
+            "sheets": [],
+            "message": (
+                f"ตรวจพบประเภท: {fallback_meta['label_th']} — เพิ่มบทความใหม่ {stats['inserted_publications']:,} รายการ, "
+                f"ข้ามรายการซ้ำ {stats['skipped_publications']:,} รายการ, "
+                f"วารสารใหม่ {stats['inserted_journals']:,} แห่ง, นักวิจัยใหม่ {stats['inserted_researchers']:,} ท่าน"
+            ),
+            "stats": {
+                **stats,
+                "publications": stats["inserted_publications"],
+                "new_researchers": stats["inserted_researchers"],
+                "journals": stats["inserted_journals"],
+                "sdgs": stats["inserted_sdgs"],
+                "rows": len(df),
+            },
             "count": stats["inserted_publications"],
         })
     except Exception as e:
@@ -2612,7 +2766,7 @@ def upload_file():
 
 @app.route("/api/researchers", methods=["GET"])
 def get_researchers():
-    """Get all researchers with publication counts"""
+    """Get all researchers with department, publication, and grant project counts"""
     try:
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
@@ -2620,12 +2774,16 @@ def get_researchers():
                     SELECT 
                         r.*, 
                         f.name_th as faculty_name_th,
-                        COUNT(pa.publication_id) as publication_count
+                        d.name as department_name,
+                        COUNT(DISTINCT pa.publication_id) as publication_count,
+                        COUNT(DISTINCT pr.project_id) as project_count
                     FROM researchers r 
                     LEFT JOIN faculties f ON r.faculty_id = f.id 
+                    LEFT JOIN departments d ON r.department_id = d.id
                     LEFT JOIN publication_authors pa ON r.id = pa.researcher_id
-                    GROUP BY r.id, f.name_th
-                    ORDER BY publication_count DESC, r.full_name_th ASC;
+                    LEFT JOIN project_researchers pr ON r.id = pr.researcher_id
+                    GROUP BY r.id, f.name_th, d.name
+                    ORDER BY publication_count DESC, project_count DESC, r.full_name_th ASC;
                 """)
                 records = cur.fetchall()
                 return jsonify([dict(row) for row in records])
@@ -2636,7 +2794,7 @@ def get_researchers():
 
 @app.route("/api/researchers/<int:researcher_id>", methods=["GET"])
 def get_researcher_profile(researcher_id):
-    """Get researcher profile, statistics, and list of authored publications"""
+    """Get researcher profile, statistics, authored publications, and research grant projects"""
     try:
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
@@ -2645,9 +2803,11 @@ def get_researcher_profile(researcher_id):
                     SELECT 
                         r.*, 
                         f.name_th as faculty_name_th,
-                        f.name_en as faculty_name_en
+                        f.name_en as faculty_name_en,
+                        d.name as department_name
                     FROM researchers r 
                     LEFT JOIN faculties f ON r.faculty_id = f.id 
+                    LEFT JOIN departments d ON r.department_id = d.id
                     WHERE r.id = %s;
                 """, (researcher_id,))
                 researcher = cur.fetchone()
@@ -2678,7 +2838,45 @@ def get_researcher_profile(researcher_id):
                 """, (researcher_id,))
                 pubs = [dict(row) for row in cur.fetchall()]
 
-                # 3. Compute stats
+                # 3. Associated research grant projects
+                cur.execute("""
+                    SELECT
+                        rp.id,
+                        rp.project_code,
+                        rp.title_th,
+                        rp.title_en,
+                        rp.fiscal_year,
+                        rp.budget,
+                        rp.status,
+                        fs.name AS funding_source_name,
+                        fs.source_type AS funding_source_type,
+                        pr.role
+                    FROM project_researchers pr
+                    JOIN research_projects rp ON pr.project_id = rp.id
+                    LEFT JOIN funding_sources fs ON rp.funding_source_id = fs.id
+                    WHERE pr.researcher_id = %s
+                    ORDER BY rp.fiscal_year DESC NULLS LAST, rp.id DESC;
+                """, (researcher_id,))
+                projects = []
+                for row in cur.fetchall():
+                    item = dict(row)
+                    if item.get("budget") is not None:
+                        item["budget"] = float(item["budget"])
+                    projects.append(item)
+
+                # 4. Associated aliases (former surnames / spelling variants)
+                cur.execute(
+                    """
+                    SELECT id, alias_name, alias_type
+                    FROM researcher_aliases
+                    WHERE researcher_id = %s
+                    ORDER BY created_at ASC;
+                    """,
+                    (researcher_id,),
+                )
+                aliases = [dict(row) for row in cur.fetchall()]
+
+                # 5. Compute stats
                 q_counts = {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0, "Unranked": 0}
                 for p in pubs:
                     q = p.get("quartile") or "Unranked"
@@ -2689,11 +2887,146 @@ def get_researcher_profile(researcher_id):
 
                 res_data = dict(researcher)
                 res_data["total_publications"] = len(pubs)
+                res_data["total_projects"] = len(projects)
                 res_data["quartile_counts"] = q_counts
                 res_data["publications"] = pubs
+                res_data["projects"] = projects
+                res_data["aliases"] = aliases
                 return jsonify(res_data)
     except Exception as e:
         logger.error(f"Error fetching researcher {researcher_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/researchers/merge", methods=["POST"])
+def merge_researchers():
+    """Merge duplicate or former-surname researcher (source_id) into canonical researcher (target_id)."""
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        source_id = data.get("source_id")
+        target_id = data.get("target_id")
+        alias_type = clean_str(data.get("alias_type")) or "former_surname"
+        if alias_type not in {"former_surname", "spelling", "alias"}:
+            alias_type = "alias"
+
+        if not source_id or not target_id:
+            return jsonify({"error": "กรุณาระบุ source_id และ target_id"}), 400
+        try:
+            source_id = int(source_id)
+            target_id = int(target_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "รหัสนักวิจัยไม่ถูกต้อง"}), 400
+        if source_id == target_id:
+            return jsonify({"error": "ไม่สามารถรวมรายชื่อเดียวกันได้"}), 400
+
+        from research_importer import prefix_rank, rebuild_publication_departments, register_researcher_alias
+
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM researchers WHERE id IN (%s, %s);", (source_id, target_id))
+                found = {r["id"]: dict(r) for r in cur.fetchall()}
+                if source_id not in found or target_id not in found:
+                    return jsonify({"error": "ไม่พบข้อมูลนักวิจัยที่ต้องการรวม"}), 404
+
+                src = found[source_id]
+                dst = found[target_id]
+
+                best_prefix = dst.get("prefix_title")
+                if src.get("prefix_title") and prefix_rank(src["prefix_title"]) > prefix_rank(best_prefix):
+                    best_prefix = src["prefix_title"]
+                best_dept = dst.get("department_id") or src.get("department_id")
+                best_fac = dst.get("faculty_id") or src.get("faculty_id")
+                best_acad = dst.get("academic_position") or src.get("academic_position")
+                best_pos = dst.get("position_type") or src.get("position_type")
+                best_en = dst.get("full_name_en") or src.get("full_name_en")
+                best_internal = bool(dst.get("is_internal") or src.get("is_internal"))
+                best_current = bool(dst.get("is_current_staff") or src.get("is_current_staff"))
+
+                cur.execute(
+                    """
+                    UPDATE researchers
+                    SET prefix_title = %s, department_id = %s, faculty_id = %s,
+                        academic_position = %s, position_type = %s, full_name_en = %s,
+                        is_internal = %s, is_current_staff = %s
+                    WHERE id = %s;
+                    """,
+                    (
+                        best_prefix, best_dept, best_fac, best_acad,
+                        best_pos, best_en, best_internal, best_current, target_id,
+                    ),
+                )
+
+                if src.get("full_name_th"):
+                    register_researcher_alias(cur, target_id, src["full_name_th"], alias_type=alias_type)
+                cur.execute(
+                    "UPDATE researcher_aliases SET researcher_id = %s WHERE researcher_id = %s;",
+                    (target_id, source_id),
+                )
+
+                cur.execute(
+                    """
+                    DELETE FROM publication_authors pa_src
+                    WHERE pa_src.researcher_id = %s
+                      AND EXISTS (
+                          SELECT 1 FROM publication_authors pa_dst
+                          WHERE pa_dst.publication_id = pa_src.publication_id AND pa_dst.researcher_id = %s
+                      );
+                    """,
+                    (source_id, target_id),
+                )
+                cur.execute(
+                    "UPDATE publication_authors SET researcher_id = %s WHERE researcher_id = %s;",
+                    (target_id, source_id),
+                )
+
+                cur.execute(
+                    """
+                    DELETE FROM project_researchers pr_src
+                    WHERE pr_src.researcher_id = %s
+                      AND EXISTS (
+                          SELECT 1 FROM project_researchers pr_dst
+                          WHERE pr_dst.project_id = pr_src.project_id AND pr_dst.researcher_id = %s
+                      );
+                    """,
+                    (source_id, target_id),
+                )
+                cur.execute(
+                    "UPDATE project_researchers SET researcher_id = %s WHERE researcher_id = %s;",
+                    (target_id, source_id),
+                )
+
+                cur.execute(
+                    "UPDATE publications SET lead_researcher_id = %s WHERE lead_researcher_id = %s;",
+                    (target_id, source_id),
+                )
+                cur.execute(
+                    "UPDATE publications SET created_by = %s WHERE created_by = %s;",
+                    (target_id, source_id),
+                )
+                cur.execute(
+                    "UPDATE publications SET updated_by = %s WHERE updated_by = %s;",
+                    (target_id, source_id),
+                )
+                cur.execute("DELETE FROM researchers WHERE id = %s;", (source_id,))
+                rebuild_publication_departments(cur)
+            conn.commit()
+
+        realtime_broker.publish(
+            entity="researchers",
+            action="merged",
+            record_id=target_id,
+            summary=f"รวมรายชื่อ '{src.get('full_name_th')}' เข้ากับ '{dst.get('full_name_th')}' สำเร็จ",
+        )
+
+        return jsonify({
+            "success": True,
+            "target_id": target_id,
+            "merged_from": src.get("full_name_th"),
+            "merged_into": dst.get("full_name_th"),
+            "message": f"รวมรายชื่อ '{src.get('full_name_th')}' เข้ากับ '{dst.get('full_name_th')}' และบันทึกชื่อเดิมเรียบร้อยแล้ว",
+        })
+    except Exception as e:
+        logger.error(f"Error merging researchers: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
 
 
@@ -2705,22 +3038,36 @@ def create_researcher():
         name_th = clean_str(data.get("full_name_th"))
         name_en = clean_str(data.get("full_name_en"))
         if not name_th and not name_en:
-            return jsonify({"error": "ต้องระบุชื่อ-นามสกุลนักวิจัย (full_name_th หรือ full_name_en)"}), 400
+            return jsonify({"error": "ต้องระบุชื่อ-นามสกุลนักวิจัย (ภาษาไทยหรือภาษาอังกฤษ)"}), 400
 
         prefix = clean_str(data.get("prefix_title"))
         position = clean_str(data.get("academic_position"))
         pos_type = clean_str(data.get("position_type"))
-        faculty_id = data.get("faculty_id")
-        is_internal = data.get("is_internal", True)
+
+        def _parse_opt_int(val):
+            if val is None or val == "":
+                return None
+            return int(val)
+
+        try:
+            faculty_id = _parse_opt_int(data.get("faculty_id"))
+            department_id = _parse_opt_int(data.get("department_id"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "รหัสคณะหรือภาควิชาไม่ถูกต้อง"}), 400
+
+        is_current_staff = bool(data.get("is_current_staff", False))
+        is_internal = True if is_current_staff else bool(data.get("is_internal", True))
+        if not is_internal:
+            is_current_staff = False
 
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
                 cur.execute("""
                     INSERT INTO researchers 
-                    (prefix_title, full_name_th, full_name_en, academic_position, position_type, faculty_id, is_internal)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    (prefix_title, full_name_th, full_name_en, academic_position, position_type, faculty_id, department_id, is_internal, is_current_staff)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING id;
-                """, (prefix, name_th or name_en, name_en, position, pos_type, faculty_id, is_internal))
+                """, (prefix, name_th or name_en, name_en, position, pos_type, faculty_id, department_id, is_internal, is_current_staff))
                 new_id = cur.fetchone()["id"]
             conn.commit()
 
@@ -2743,38 +3090,95 @@ def create_researcher():
 
 @app.route("/api/researchers/<int:researcher_id>", methods=["PUT"])
 def update_researcher(researcher_id):
-    """Update researcher record"""
+    """Update researcher record and keep publication department mappings in sync"""
     try:
         data = request.get_json(force=True, silent=True) or {}
         if not data:
-            return jsonify({"error": "No update data provided"}), 400
+            return jsonify({"error": "ไม่พบข้อมูลที่ต้องการแก้ไข"}), 400
 
-        fields = []
-        params = []
-        for field in ["prefix_title", "full_name_th", "full_name_en", "academic_position", "position_type", "faculty_id", "is_internal"]:
-            if field in data:
-                fields.append(f"{field} = %s")
-                params.append(data[field])
-
-        if not fields:
-            return jsonify({"error": "No valid fields to update"}), 400
+        def _parse_opt_int(val):
+            if val is None or val == "":
+                return None
+            return int(val)
 
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT id FROM researchers WHERE id = %s;", (researcher_id,))
-                if not cur.fetchone():
-                    return jsonify({"error": "Researcher not found"}), 404
+                cur.execute("SELECT * FROM researchers WHERE id = %s;", (researcher_id,))
+                existing = cur.fetchone()
+                if not existing:
+                    return jsonify({"error": "ไม่พบข้อมูลนักวิจัย"}), 404
+                existing = dict(existing)
 
-                query = f"UPDATE researchers SET {', '.join(fields)} WHERE id = %s;"
-                params.append(researcher_id)
-                cur.execute(query, tuple(params))
+                updates = {}
+                for str_field in ["prefix_title", "full_name_th", "full_name_en", "academic_position", "position_type"]:
+                    if str_field in data:
+                        updates[str_field] = clean_str(data.get(str_field))
+
+                for int_field in ["faculty_id", "department_id"]:
+                    if int_field in data:
+                        try:
+                            updates[int_field] = _parse_opt_int(data.get(int_field))
+                        except (TypeError, ValueError):
+                            return jsonify({"error": f"ค่า {int_field} ไม่ถูกต้อง"}), 400
+
+                # Validate non-empty primary display name (full_name_th is NOT NULL)
+                next_name_th = updates.get("full_name_th", existing.get("full_name_th"))
+                next_name_en = updates.get("full_name_en", existing.get("full_name_en"))
+                if "full_name_th" in updates and not next_name_th:
+                    if next_name_en:
+                        updates["full_name_th"] = next_name_en
+                        next_name_th = next_name_en
+                    else:
+                        return jsonify({"error": "กรุณาระบุชื่อ-นามสกุล (ภาษาไทยหรือภาษาอังกฤษ)"}), 400
+
+                # Keep is_internal and is_current_staff consistent
+                if "is_internal" in data or "is_current_staff" in data:
+                    next_is_internal = bool(data["is_internal"]) if "is_internal" in data else bool(existing.get("is_internal"))
+                    next_is_current = bool(data["is_current_staff"]) if "is_current_staff" in data else bool(existing.get("is_current_staff"))
+                    if "is_current_staff" in data and next_is_current:
+                        next_is_internal = True
+                    if not next_is_internal:
+                        next_is_current = False
+                    updates["is_internal"] = next_is_internal
+                    updates["is_current_staff"] = next_is_current
+
+                if not updates:
+                    return jsonify({"error": "ไม่มีข้อมูลที่ต้องการอัปเดต"}), 400
+
+                fields = [f"{col} = %s" for col in updates.keys()]
+                params = list(updates.values()) + [researcher_id]
+                cur.execute(f"UPDATE researchers SET {', '.join(fields)} WHERE id = %s;", tuple(params))
+
+                # Optionally record the previous Thai name as an alias when renaming (e.g., surname change)
+                old_name = clean_str(existing.get("full_name_th"))
+                if (
+                    bool(data.get("save_old_name_as_alias"))
+                    and old_name
+                    and next_name_th
+                    and old_name.strip().lower() != next_name_th.strip().lower()
+                ):
+                    from research_importer import register_researcher_alias
+                    alias_type = clean_str(data.get("old_name_alias_type")) or "former_surname"
+                    if alias_type not in {"former_surname", "spelling", "alias"}:
+                        alias_type = "former_surname"
+                    register_researcher_alias(cur, researcher_id, old_name, alias_type=alias_type)
+
+                # Rebuild publication_departments whenever department or internal affiliation changed
+                dept_changed = (
+                    ("department_id" in updates and updates["department_id"] != existing.get("department_id"))
+                    or ("is_internal" in updates and updates["is_internal"] != existing.get("is_internal"))
+                )
+                if dept_changed:
+                    from research_importer import rebuild_publication_departments
+                    rebuild_publication_departments(cur)
+
             conn.commit()
 
         realtime_broker.publish(
             entity="researchers",
             action="updated",
             record_id=researcher_id,
-            summary="อัปเดตข้อมูลนักวิจัย",
+            summary=f"อัปเดตข้อมูลนักวิจัย: {next_name_th or next_name_en}",
         )
 
         return jsonify({
@@ -2787,17 +3191,83 @@ def update_researcher(researcher_id):
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/researchers/<int:researcher_id>", methods=["DELETE"])
-def delete_researcher(researcher_id):
-    """Delete researcher record"""
+@app.route("/api/researchers/<int:researcher_id>/aliases", methods=["POST"])
+def add_researcher_alias(researcher_id):
+    """Add a former surname or spelling alias to a researcher"""
     try:
+        data = request.get_json(force=True, silent=True) or {}
+        alias_name = clean_str(data.get("alias_name"))
+        alias_type = clean_str(data.get("alias_type")) or "former_surname"
+        if alias_type not in {"former_surname", "spelling", "alias"}:
+            alias_type = "alias"
+        if not alias_name:
+            return jsonify({"error": "กรุณาระบุชื่อเดิมหรือตัวสะกดอื่น"}), 400
+
+        from research_importer import register_researcher_alias
+
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT id FROM researchers WHERE id = %s;", (researcher_id,))
                 if not cur.fetchone():
-                    return jsonify({"error": "Researcher not found"}), 404
+                    return jsonify({"error": "ไม่พบข้อมูลนักวิจัย"}), 404
+                register_researcher_alias(cur, researcher_id, alias_name, alias_type=alias_type)
+            conn.commit()
 
+        realtime_broker.publish(
+            entity="researchers",
+            action="updated",
+            record_id=researcher_id,
+            summary=f"เพิ่มชื่อเดิม/ตัวสะกดอื่น: {alias_name}",
+        )
+        return jsonify({"success": True, "message": "เพิ่มชื่อเดิม/ตัวสะกดอื่นสำเร็จ"}), 201
+    except Exception as e:
+        logger.error(f"Error adding alias for researcher {researcher_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/researchers/<int:researcher_id>/aliases/<int:alias_id>", methods=["DELETE"])
+def delete_researcher_alias(researcher_id, alias_id):
+    """Remove an alias from a researcher"""
+    try:
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM researcher_aliases WHERE id = %s AND researcher_id = %s RETURNING id;",
+                    (alias_id, researcher_id),
+                )
+                if not cur.fetchone():
+                    return jsonify({"error": "ไม่พบชื่อเดิมที่ต้องการลบ"}), 404
+            conn.commit()
+
+        realtime_broker.publish(
+            entity="researchers",
+            action="updated",
+            record_id=researcher_id,
+            summary="ลบชื่อเดิม/ตัวสะกดอื่นของนักวิจัย",
+        )
+        return jsonify({"success": True, "message": "ลบชื่อเดิมสำเร็จ"})
+    except Exception as e:
+        logger.error(f"Error deleting alias {alias_id} for researcher {researcher_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/researchers/<int:researcher_id>", methods=["DELETE"])
+def delete_researcher(researcher_id):
+    """Delete researcher record"""
+    try:
+        from research_importer import rebuild_publication_departments
+
+        with get_db_connection(DATABASE_URL) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, department_id FROM researchers WHERE id = %s;", (researcher_id,))
+                row = cur.fetchone()
+                if not row:
+                    return jsonify({"error": "ไม่พบข้อมูลนักวิจัย"}), 404
+
+                had_dept = row["department_id"] is not None
                 cur.execute("DELETE FROM researchers WHERE id = %s;", (researcher_id,))
+                if had_dept:
+                    rebuild_publication_departments(cur)
             conn.commit()
 
         realtime_broker.publish(
@@ -3922,6 +4392,81 @@ def create_project_extension(project_id):
 # DYNAMIC KPI TARGETS & PLAN REPORTS (3 ตัวชี้วัดตามแผนงานคณะ)
 # ============================================================================
 
+KPI_INDUSTRY_FILTER_SQL = """
+    (fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant')
+    AND (
+        p.title_th ILIKE '%%อุตสาหกรรม%%'
+        OR p.title_th ILIKE '%%บริษัท%%'
+        OR fs.name ILIKE '%%บริษัท%%'
+        OR fs.name ILIKE '%%จำกัด%%'
+        OR fs.name ILIKE '%%อุตสาหกรรม%%'
+    )
+"""
+
+KPI_INTERNAL_AUTHOR_SQL = """
+    COALESCE(
+        (
+            SELECT CONCAT_WS(
+                ' ',
+                NULLIF(TRIM(COALESCE(NULLIF(r.prefix_title, ''), r.academic_position, '')), ''),
+                NULLIF(TRIM(COALESCE(NULLIF(r.full_name_th, ''), r.full_name_en)), '')
+            )
+            FROM publication_authors pa
+            JOIN researchers r ON pa.researcher_id = r.id
+            WHERE pa.publication_id = p.id AND r.is_internal = TRUE
+            ORDER BY pa.author_order ASC, pa.id ASC
+            LIMIT 1
+        ),
+        (
+            SELECT CONCAT_WS(
+                ' ',
+                NULLIF(TRIM(COALESCE(NULLIF(r.prefix_title, ''), r.academic_position, '')), ''),
+                NULLIF(TRIM(COALESCE(NULLIF(r.full_name_th, ''), r.full_name_en)), '')
+            )
+            FROM publication_authors pa
+            JOIN researchers r ON pa.researcher_id = r.id
+            WHERE pa.publication_id = p.id
+            ORDER BY pa.author_order ASC, pa.id ASC
+            LIMIT 1
+        ),
+        'ไม่ระบุชื่อผู้วิจัย'
+    )
+"""
+
+KPI_PROJECT_LEAD_SQL = """
+    COALESCE(
+        (
+            SELECT CONCAT_WS(
+                ' ',
+                NULLIF(TRIM(COALESCE(NULLIF(r.prefix_title, ''), r.academic_position, '')), ''),
+                NULLIF(TRIM(COALESCE(NULLIF(r.full_name_th, ''), r.full_name_en)), '')
+            )
+            FROM project_researchers pr
+            JOIN researchers r ON pr.researcher_id = r.id
+            WHERE pr.project_id = p.id
+            ORDER BY CASE WHEN pr.role ILIKE '%%หัวหน้า%%' OR pr.role ILIKE '%%lead%%' THEN 0 ELSE 1 END, r.id ASC
+            LIMIT 1
+        ),
+        'หัวหน้าโครงการวิจัย คณะวิทยาศาสตร์ประยุกต์'
+    )
+"""
+
+
+def _parse_kpi_year(year_param):
+    """Parse fiscal year parameter (e.g. '2569', '2026', 'ALL') into (is_all, be_year, ce_year)."""
+    raw = (year_param or "2569").strip()
+    is_all = raw.upper() == "ALL" or raw == "0"
+    if is_all:
+        return True, 0, None
+    try:
+        y_val = int(raw)
+        if y_val > 2500:
+            return False, y_val, y_val - 543
+        return False, y_val + 543, y_val
+    except ValueError:
+        return False, 2569, 2026
+
+
 @app.route("/api/kpi/stats", methods=["GET"])
 def get_kpi_stats():
     """
@@ -3935,24 +4480,7 @@ def get_kpi_stats():
     """
     try:
         year_param = request.args.get("year", "2569").strip()
-        is_all = year_param.upper() == "ALL" or year_param == "0"
-        
-        ce_year = None
-        be_year = 2569
-        if not is_all:
-            try:
-                y_val = int(year_param)
-                if y_val > 2500:
-                    be_year = y_val
-                    ce_year = y_val - 543
-                else:
-                    ce_year = y_val
-                    be_year = y_val + 543
-            except ValueError:
-                be_year = 2569
-                ce_year = 2026
-        else:
-            be_year = 0
+        is_all, be_year, ce_year = _parse_kpi_year(year_param)
 
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
@@ -4010,11 +4538,7 @@ def get_kpi_stats():
                     SELECT COUNT(DISTINCT p.id) as count
                     FROM research_projects p
                     LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-                    WHERE (fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant')
-                    AND (
-                        p.title_th ILIKE '%%อุตสาหกรรม%%' OR p.title_th ILIKE '%%บริษัท%%' OR 
-                        fs.name ILIKE '%%บริษัท%%' OR fs.name ILIKE '%%จำกัด%%' OR fs.name ILIKE '%%อุตสาหกรรม%%'
-                    )
+                    WHERE {KPI_INDUSTRY_FILTER_SQL}
                     {'AND p.fiscal_year = %s' if ce_year is not None else ''};
                 """
                 cur.execute(query_industry, params_pub)
@@ -4108,6 +4632,9 @@ def update_kpi_targets():
 def get_kpi_report():
     """
     Fetch granular report data matching exact Plan Dept Requirements (3.1, 3.2, 3.3).
+    Uses unified JSON keys matching frontend KpiReportRow:
+      id, owner_name, title, journal_name, issue_number, volume, page_range,
+      pub_type, inter_authors, inter_affiliation, publisher, industry_org, year
     """
     try:
         report_type = request.args.get("type", "scopus").lower()
@@ -4116,14 +4643,7 @@ def get_kpi_report():
         limit = min(int(request.args.get("limit", 50)), 200)
         offset = int(request.args.get("offset", 0))
 
-        is_all = year_param.upper() == "ALL" or year_param == "0"
-        ce_year = None
-        if not is_all:
-            try:
-                y = int(year_param)
-                ce_year = y - 543 if y > 2500 else y
-            except ValueError:
-                ce_year = 2026
+        is_all, _be_year, ce_year = _parse_kpi_year(year_param)
 
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
@@ -4131,16 +4651,28 @@ def get_kpi_report():
                     # Requirement 3.1: Scopus Publications
                     where_clauses = ["1=1"]
                     params = []
-                    if ce_year:
+                    if ce_year is not None:
                         where_clauses.append("EXTRACT(YEAR FROM p.published_date) = %s")
                         params.append(ce_year)
                     if q:
-                        where_clauses.append("(p.title_th ILIKE %s OR p.title_en ILIKE %s OR j.journal_name ILIKE %s)")
+                        where_clauses.append(
+                            """(
+                                p.title_th ILIKE %s
+                                OR p.title_en ILIKE %s
+                                OR j.journal_name ILIKE %s
+                                OR EXISTS (
+                                    SELECT 1 FROM publication_authors pa_q
+                                    JOIN researchers r_q ON pa_q.researcher_id = r_q.id
+                                    WHERE pa_q.publication_id = p.id
+                                      AND (r_q.full_name_th ILIKE %s OR r_q.full_name_en ILIKE %s)
+                                )
+                            )"""
+                        )
                         w = f"%{q}%"
-                        params.extend([w, w, w])
+                        params.extend([w, w, w, w, w])
 
                     where_sql = " AND ".join(where_clauses)
-                    
+
                     count_q = f"SELECT COUNT(*) as total FROM publications p LEFT JOIN journals j ON p.journal_id = j.id WHERE {where_sql};"
                     cur.execute(count_q, params)
                     total = cur.fetchone()["total"]
@@ -4148,35 +4680,17 @@ def get_kpi_report():
                     data_q = f"""
                         SELECT 
                             p.id,
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(j.journal_name, 'Conference/Proceedings') as journal_conference,
-                            COALESCE(p.issue_number, '-') as issue,
-                            COALESCE(p.volume, '-') as volume,
-                            COALESCE(p.page_range, '-') as pages,
+                            {KPI_INTERNAL_AUTHOR_SQL} as owner_name,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(j.journal_name), ''), 'Conference/Proceedings') as journal_name,
+                            COALESCE(NULLIF(TRIM(p.issue_number), ''), '-') as issue_number,
+                            COALESCE(NULLIF(TRIM(p.volume), ''), '-') as volume,
+                            COALESCE(NULLIF(TRIM(p.page_range), ''), '-') as page_range,
                             CASE 
                                 WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%'
                                 THEN 'บทความประชุมวิชาการ (Proceeding)'
                                 ELSE 'บทความวารสาร (Publication)'
-                            END as category,
-                            COALESCE(
-                                (
-                                    SELECT COALESCE(r.academic_position || ' ', '') || r.full_name_th
-                                    FROM publication_authors pa
-                                    JOIN researchers r ON pa.researcher_id = r.id
-                                    WHERE pa.publication_id = p.id AND r.is_internal = TRUE
-                                    ORDER BY pa.author_order ASC, pa.id ASC
-                                    LIMIT 1
-                                ),
-                                (
-                                    SELECT COALESCE(r.academic_position || ' ', '') || r.full_name_th
-                                    FROM publication_authors pa
-                                    JOIN researchers r ON pa.researcher_id = r.id
-                                    WHERE pa.publication_id = p.id
-                                    ORDER BY pa.author_order ASC, pa.id ASC
-                                    LIMIT 1
-                                ),
-                                'ไม่ระบุชื่อผู้วิจัย'
-                            ) as author_name,
+                            END as pub_type,
                             EXTRACT(YEAR FROM p.published_date)::int as year
                         FROM publications p
                         LEFT JOIN journals j ON p.journal_id = j.id
@@ -4191,13 +4705,27 @@ def get_kpi_report():
                     # Requirement 3.2: International Collaboration
                     where_clauses = ["r_ext.is_internal = FALSE"]
                     params = []
-                    if ce_year:
+                    if ce_year is not None:
                         where_clauses.append("EXTRACT(YEAR FROM p.published_date) = %s")
                         params.append(ce_year)
                     if q:
-                        where_clauses.append("(p.title_th ILIKE %s OR p.title_en ILIKE %s OR r_ext.full_name_en ILIKE %s)")
+                        where_clauses.append(
+                            """(
+                                p.title_th ILIKE %s
+                                OR p.title_en ILIKE %s
+                                OR j.journal_name ILIKE %s
+                                OR r_ext.full_name_en ILIKE %s
+                                OR r_ext.full_name_th ILIKE %s
+                                OR EXISTS (
+                                    SELECT 1 FROM publication_authors pa_q
+                                    JOIN researchers r_q ON pa_q.researcher_id = r_q.id
+                                    WHERE pa_q.publication_id = p.id
+                                      AND (r_q.full_name_th ILIKE %s OR r_q.full_name_en ILIKE %s)
+                                )
+                            )"""
+                        )
                         w = f"%{q}%"
-                        params.extend([w, w, w])
+                        params.extend([w, w, w, w, w, w, w])
 
                     where_sql = " AND ".join(where_clauses)
 
@@ -4206,6 +4734,7 @@ def get_kpi_report():
                         FROM publications p
                         JOIN publication_authors pa_ext ON p.id = pa_ext.publication_id
                         JOIN researchers r_ext ON pa_ext.researcher_id = r_ext.id
+                        LEFT JOIN journals j ON p.journal_id = j.id
                         WHERE {where_sql};
                     """
                     cur.execute(count_q, params)
@@ -4214,24 +4743,14 @@ def get_kpi_report():
                     data_q = f"""
                         SELECT 
                             p.id,
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(j.journal_name, 'International Source') as journal,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(j.journal_name), ''), 'International Source') as journal_name,
+                            {KPI_INTERNAL_AUTHOR_SQL} as owner_name,
                             COALESCE(
-                                (
-                                    SELECT COALESCE(r.academic_position || ' ', '') || r.full_name_th
-                                    FROM publication_authors pa
-                                    JOIN researchers r ON pa.researcher_id = r.id
-                                    WHERE pa.publication_id = p.id AND r.is_internal = TRUE
-                                    ORDER BY pa.author_order ASC, pa.id ASC
-                                    LIMIT 1
-                                ),
-                                'คณาจารย์ คณะวิทยาศาสตร์ประยุกต์'
-                            ) as lead_author,
-                            COALESCE(
-                                string_agg(DISTINCT r_ext.full_name_en, '; '),
+                                NULLIF(string_agg(DISTINCT COALESCE(NULLIF(TRIM(r_ext.full_name_en), ''), NULLIF(TRIM(r_ext.full_name_th), '')), '; '), ''),
                                 'International Co-author'
-                            ) as inter_author,
-                            'สถาบัน/มหาวิทยาลัยในต่างประเทศ (International Affiliate)' as inter_address,
+                            ) as inter_authors,
+                            'สถาบัน/มหาวิทยาลัยในต่างประเทศ (International Affiliate)' as inter_affiliation,
                             'ต่างประเทศ (International)' as publisher,
                             EXTRACT(YEAR FROM p.published_date)::int as year
                         FROM publications p
@@ -4247,46 +4766,57 @@ def get_kpi_report():
                     records = [dict(r) for r in cur.fetchall()]
 
                 else:
-                    # Requirement 3.3: Industry Collaboration
-                    where_clauses = ["1=1"]
+                    # Requirement 3.3: Industry Collaboration (same criteria as /api/kpi/stats)
+                    where_clauses = [KPI_INDUSTRY_FILTER_SQL]
                     params = []
-                    if ce_year:
+                    if ce_year is not None:
                         where_clauses.append("p.fiscal_year = %s")
                         params.append(ce_year)
                     if q:
-                        where_clauses.append("(p.title_th ILIKE %s OR p.title_en ILIKE %s OR fs.name ILIKE %s)")
+                        where_clauses.append(
+                            """(
+                                p.title_th ILIKE %s
+                                OR p.title_en ILIKE %s
+                                OR p.project_code ILIKE %s
+                                OR fs.name ILIKE %s
+                                OR EXISTS (
+                                    SELECT 1 FROM project_researchers pr_q
+                                    JOIN researchers r_q ON pr_q.researcher_id = r_q.id
+                                    WHERE pr_q.project_id = p.id
+                                      AND (r_q.full_name_th ILIKE %s OR r_q.full_name_en ILIKE %s)
+                                )
+                            )"""
+                        )
                         w = f"%{q}%"
-                        params.extend([w, w, w])
+                        params.extend([w, w, w, w, w, w])
 
                     where_sql = " AND ".join(where_clauses)
-                    
+
+                    count_q = f"""
+                        SELECT COUNT(DISTINCT p.id) as total
+                        FROM research_projects p
+                        LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
+                        WHERE {where_sql};
+                    """
+                    cur.execute(count_q, params)
+                    total = cur.fetchone()["total"]
+
                     data_q = f"""
                         SELECT 
                             p.id,
-                            COALESCE(
-                                (
-                                    SELECT r.full_name_th
-                                    FROM project_researchers pr
-                                    JOIN researchers r ON pr.researcher_id = r.id
-                                    WHERE pr.project_id = p.id
-                                    LIMIT 1
-                                ),
-                                'หัวหน้าโครงการวิจัย คณะวิทยาศาสตร์ประยุกต์'
-                            ) as lead_author,
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(p.project_code, 'โครงการวิจัยและบริการวิชาการ') as journal,
-                            COALESCE(fs.name, 'ภาคอุตสาหกรรม/บริษัทเอกชน') as industry_org,
+                            {KPI_PROJECT_LEAD_SQL} as owner_name,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(p.project_code), ''), 'โครงการวิจัยและบริการวิชาการ') as journal_name,
+                            COALESCE(NULLIF(TRIM(fs.name), ''), 'ภาคอุตสาหกรรม/บริษัทเอกชน') as industry_org,
                             p.fiscal_year as year
                         FROM research_projects p
                         LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-                        WHERE (fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant')
-                        AND {where_sql}
+                        WHERE {where_sql}
                         ORDER BY p.fiscal_year DESC NULLS LAST, p.id DESC
                         LIMIT %s OFFSET %s;
                     """
                     cur.execute(data_q, params + [limit, offset])
                     records = [dict(r) for r in cur.fetchall()]
-                    total = len(records)
 
                 return jsonify({
                     "data": records,
@@ -4303,15 +4833,16 @@ def get_kpi_report():
 
 @app.route("/api/kpi/export", methods=["GET"])
 def export_kpi_excel():
-    """Export standard Excel sheet for Plan Department submission (.xlsx)"""
+    """Export standard Excel sheet for Plan Department submission (.xlsx) filtered by selected year"""
     try:
         import openpyxl
-        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.styles import Font, PatternFill, Alignment
         from io import BytesIO
 
         report_type = request.args.get("type", "scopus").lower()
         year_param = request.args.get("year", "2569").strip()
-        
+        is_all, _be_year, ce_year = _parse_kpi_year(year_param)
+
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -4322,7 +4853,7 @@ def export_kpi_excel():
         with get_db_connection(DATABASE_URL) as conn:
             with conn.cursor() as cur:
                 if report_type == "scopus":
-                    ws.title = f"3.1_Scopus_{year_param}"
+                    ws.title = f"3.1_Scopus_{year_param}"[:31]
                     headers = [
                         "ลำดับ",
                         "ชื่อเจ้าของบทความ (ชื่อนามสกุล+ตำแหน่งวิชาการ)",
@@ -4335,38 +4866,32 @@ def export_kpi_excel():
                     ]
                     ws.append(headers)
 
-                    cur.execute("""
+                    where_sql = "WHERE EXTRACT(YEAR FROM p.published_date) = %s" if ce_year is not None else ""
+                    params = [ce_year] if ce_year is not None else []
+                    cur.execute(f"""
                         SELECT 
-                            COALESCE(
-                                (
-                                    SELECT COALESCE(r.academic_position || ' ', '') || r.full_name_th
-                                    FROM publication_authors pa
-                                    JOIN researchers r ON pa.researcher_id = r.id
-                                    WHERE pa.publication_id = p.id AND r.is_internal = TRUE
-                                    ORDER BY pa.author_order ASC LIMIT 1
-                                ),
-                                'อาจารย์/นักวิจัย มจพ.'
-                            ) as author_name,
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(j.journal_name, 'Conference Proceeding') as journal,
-                            COALESCE(p.issue_number, '-') as issue,
-                            COALESCE(p.volume, '-') as volume,
-                            COALESCE(p.page_range, '-') as pages,
+                            {KPI_INTERNAL_AUTHOR_SQL} as owner_name,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(j.journal_name), ''), 'Conference/Proceedings') as journal_name,
+                            COALESCE(NULLIF(TRIM(p.issue_number), ''), '-') as issue_number,
+                            COALESCE(NULLIF(TRIM(p.volume), ''), '-') as volume,
+                            COALESCE(NULLIF(TRIM(p.page_range), ''), '-') as page_range,
                             CASE 
-                                WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%'
+                                WHEN p.publication_type ILIKE '%%proceeding%%' OR p.publication_type ILIKE '%%conference%%' OR p.publication_type ILIKE '%%chapter%%'
                                 THEN 'บทความประชุมวิชาการ (Proceeding)'
                                 ELSE 'บทความวารสาร (Publication)'
-                            END as category
+                            END as pub_type
                         FROM publications p
                         LEFT JOIN journals j ON p.journal_id = j.id
-                        ORDER BY p.published_date DESC NULLS LAST;
-                    """)
+                        {where_sql}
+                        ORDER BY p.published_date DESC NULLS LAST, p.id DESC;
+                    """, params)
                     rows = cur.fetchall()
                     for idx, r in enumerate(rows, 1):
-                        ws.append([idx, r["author_name"], r["title"], r["journal"], r["issue"], r["volume"], r["pages"], r["category"]])
+                        ws.append([idx, r["owner_name"], r["title"], r["journal_name"], r["issue_number"], r["volume"], r["page_range"], r["pub_type"]])
 
                 elif report_type == "international":
-                    ws.title = f"3.2_International_{year_param}"
+                    ws.title = f"3.2_International_{year_param}"[:31]
                     headers = [
                         "ลำดับ",
                         "ชื่อบทความ (Article Title)",
@@ -4378,66 +4903,64 @@ def export_kpi_excel():
                     ]
                     ws.append(headers)
 
-                    cur.execute("""
+                    where_sql = "WHERE r_ext.is_internal = FALSE"
+                    params = []
+                    if ce_year is not None:
+                        where_sql += " AND EXTRACT(YEAR FROM p.published_date) = %s"
+                        params.append(ce_year)
+
+                    cur.execute(f"""
                         SELECT 
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(j.journal_name, 'International Journal') as journal,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(j.journal_name), ''), 'International Journal') as journal_name,
+                            {KPI_INTERNAL_AUTHOR_SQL} as owner_name,
                             COALESCE(
-                                (
-                                    SELECT COALESCE(r.academic_position || ' ', '') || r.full_name_th
-                                    FROM publication_authors pa
-                                    JOIN researchers r ON pa.researcher_id = r.id
-                                    WHERE pa.publication_id = p.id AND r.is_internal = TRUE
-                                    ORDER BY pa.author_order ASC LIMIT 1
-                                ),
-                                'อาจารย์/นักวิจัย มจพ.'
-                            ) as lead_author,
-                            COALESCE(string_agg(DISTINCT r_ext.full_name_en, '; '), 'International Researcher') as inter_author
+                                NULLIF(string_agg(DISTINCT COALESCE(NULLIF(TRIM(r_ext.full_name_en), ''), NULLIF(TRIM(r_ext.full_name_th), '')), '; '), ''),
+                                'International Co-author'
+                            ) as inter_authors
                         FROM publications p
                         JOIN publication_authors pa_ext ON p.id = pa_ext.publication_id
                         JOIN researchers r_ext ON pa_ext.researcher_id = r_ext.id
                         LEFT JOIN journals j ON p.journal_id = j.id
-                        WHERE r_ext.is_internal = FALSE
+                        {where_sql}
                         GROUP BY p.id, j.journal_name
-                        ORDER BY p.published_date DESC NULLS LAST;
-                    """)
+                        ORDER BY p.published_date DESC NULLS LAST, p.id DESC;
+                    """, params)
                     rows = cur.fetchall()
                     for idx, r in enumerate(rows, 1):
-                        ws.append([idx, r["title"], r["journal"], r["lead_author"], r["inter_author"], "สถาบันการศึกษา/วิจัยต่างประเทศ", "ต่างประเทศ (International)"])
+                        ws.append([idx, r["title"], r["journal_name"], r["owner_name"], r["inter_authors"], "สถาบัน/มหาวิทยาลัยในต่างประเทศ (International Affiliate)", "ต่างประเทศ (International)"])
 
                 else:
-                    ws.title = f"3.3_Industry_{year_param}"
+                    ws.title = f"3.3_Industry_{year_param}"[:31]
                     headers = [
                         "ลำดับ",
-                        "ชื่อเจ้าของบทความ (ชื่อนามสกุล+ตำแหน่งวิชาการ)",
-                        "ชื่อบทความ/โครงการวิจัย",
-                        "ชื่อวารสาร/รหัสโครงการ",
+                        "ชื่อหัวหน้าโครงการ (ชื่อนามสกุล+ตำแหน่งวิชาการ)",
+                        "ชื่อโครงการวิจัย",
+                        "รหัสโครงการ",
                         "ชื่อหน่วยงานภาคอุตสาหกรรม (ภาครัฐและเอกชนในประเทศและต่างประเทศ)"
                     ]
                     ws.append(headers)
 
-                    cur.execute("""
+                    where_sql = f"WHERE {KPI_INDUSTRY_FILTER_SQL}"
+                    params = []
+                    if ce_year is not None:
+                        where_sql += " AND p.fiscal_year = %s"
+                        params.append(ce_year)
+
+                    cur.execute(f"""
                         SELECT 
-                            COALESCE(
-                                (
-                                    SELECT r.full_name_th
-                                    FROM project_researchers pr
-                                    JOIN researchers r ON pr.researcher_id = r.id
-                                    WHERE pr.project_id = p.id LIMIT 1
-                                ),
-                                'หัวหน้าโครงการวิจัย คณะวิทยาศาสตร์ประยุกต์'
-                            ) as lead_author,
-                            COALESCE(p.title_th, p.title_en) as title,
-                            COALESCE(p.project_code, 'งานวิจัยภาคอุตสาหกรรม') as journal,
-                            COALESCE(fs.name, 'ภาคอุตสาหกรรมและเอกชน') as industry_org
+                            {KPI_PROJECT_LEAD_SQL} as owner_name,
+                            COALESCE(NULLIF(TRIM(p.title_th), ''), NULLIF(TRIM(p.title_en), ''), '-') as title,
+                            COALESCE(NULLIF(TRIM(p.project_code), ''), 'โครงการวิจัยและบริการวิชาการ') as journal_name,
+                            COALESCE(NULLIF(TRIM(fs.name), ''), 'ภาคอุตสาหกรรมและเอกชน') as industry_org
                         FROM research_projects p
                         LEFT JOIN funding_sources fs ON p.funding_source_id = fs.id
-                        WHERE fs.source_type = 'EXTERNAL' OR p.project_type = 'external_grant'
-                        ORDER BY p.fiscal_year DESC NULLS LAST;
-                    """)
+                        {where_sql}
+                        ORDER BY p.fiscal_year DESC NULLS LAST, p.id DESC;
+                    """, params)
                     rows = cur.fetchall()
                     for idx, r in enumerate(rows, 1):
-                        ws.append([idx, r["lead_author"], r["title"], r["journal"], r["industry_org"]])
+                        ws.append([idx, r["owner_name"], r["title"], r["journal_name"], r["industry_org"]])
 
         # Format header styles
         for col_idx in range(1, len(headers) + 1):

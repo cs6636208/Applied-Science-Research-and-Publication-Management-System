@@ -12,7 +12,6 @@ import {
   Sparkles,
   Users,
   X,
-  Zap,
 } from "lucide-react";
 import { apiUrl } from "@/lib/api";
 import { clientSearchEngine, InstantSearchDoc } from "@/lib/dataCache";
@@ -108,22 +107,23 @@ export default function InstantSearchModal({
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter>("ALL");
   const [activeIndex, setActiveIndex] = useState(0);
   const [indexReady, setIndexReady] = useState(clientSearchEngine.isReady());
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const [fallbackResults, setFallbackResults] = useState<InstantSearchDoc[] | null>(null);
-  const [fallbackMs, setFallbackMs] = useState<number | null>(null);
-
-  // Load recent searches and ensure client search index is warm immediately
-  useEffect(() => {
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
     try {
       const raw = localStorage.getItem(RECENT_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setRecentSearches(parsed.slice(0, 5));
+        if (Array.isArray(parsed)) return parsed.slice(0, 5);
       }
     } catch {
       // ignore storage errors
     }
+    return [];
+  });
+  const [fallbackResults, setFallbackResults] = useState<InstantSearchDoc[] | null>(null);
 
+  // Ensure client search index is warm immediately
+  useEffect(() => {
     if (!clientSearchEngine.isReady()) {
       clientSearchEngine.warmUp().then(() => {
         setIndexReady(clientSearchEngine.isReady());
@@ -133,16 +133,16 @@ export default function InstantSearchModal({
 
   // Focus input instantaneously when opened
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (!clientSearchEngine.isReady()) {
+      clientSearchEngine.warmUp().then(() => setIndexReady(clientSearchEngine.isReady()));
+    }
+    const frame = requestAnimationFrame(() => {
       setActiveIndex(0);
       setIndexReady(clientSearchEngine.isReady());
-      if (!clientSearchEngine.isReady()) {
-        clientSearchEngine.warmUp().then(() => setIndexReady(clientSearchEngine.isReady()));
-      }
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-      });
-    }
+      inputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   // Zero-latency synchronous client search (< 1ms) whenever index is warm
@@ -154,7 +154,6 @@ export default function InstantSearchModal({
   // Fallback to server-side /api/search/instant ONLY while client index is still downloading
   useEffect(() => {
     if (!open || indexReady) {
-      setFallbackResults(null);
       return;
     }
     let cancelled = false;
@@ -167,7 +166,6 @@ export default function InstantSearchModal({
       .then((data) => {
         if (!cancelled && data) {
           setFallbackResults(data.results || []);
-          setFallbackMs(data.elapsed_ms ?? null);
         }
       })
       .catch(() => {});
@@ -176,14 +174,13 @@ export default function InstantSearchModal({
     };
   }, [open, indexReady, query, typeFilter]);
 
-  const results = localSearch?.results ?? fallbackResults ?? [];
+  const results = useMemo(
+    () => (localSearch ? localSearch.results : open && !indexReady ? fallbackResults ?? [] : []),
+    [localSearch, open, indexReady, fallbackResults]
+  );
   const totalMatches = localSearch?.totalMatches ?? results.length;
-  const elapsedMs = localSearch?.elapsedMs ?? fallbackMs ?? 0.1;
   const totalIndexed = localSearch?.totalIndexed ?? clientSearchEngine.getTotalIndexed();
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query, typeFilter]);
+  const safeActiveIndex = results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
 
   const saveRecent = (q: string) => {
     const clean = q.trim();
@@ -217,8 +214,8 @@ export default function InstantSearchModal({
       );
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (results[activeIndex]) {
-        navigateToResult(results[activeIndex]);
+      if (results[safeActiveIndex]) {
+        navigateToResult(results[safeActiveIndex]);
       } else if (query.trim()) {
         saveRecent(query);
         onClose();
@@ -355,7 +352,7 @@ export default function InstantSearchModal({
             results.map((doc, idx) => {
               const meta = getTypeMeta(doc.type);
               const Icon = meta.icon;
-              const isActive = idx === activeIndex;
+              const isActive = idx === safeActiveIndex;
               return (
                 <button
                   key={`${doc.type}-${doc.id}-${idx}`}

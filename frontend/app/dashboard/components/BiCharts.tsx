@@ -552,16 +552,25 @@ export function InteractiveDonutChart({
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
 
-  let cumulative = 0;
   const arcs = segments
     .filter((s) => s.value > 0)
-    .map((seg) => {
-      const ratio = seg.value / total;
-      const dash = ratio * circumference;
-      const offset = -cumulative * circumference;
-      cumulative += ratio;
-      return { ...seg, dash, offset, percent: Math.round(ratio * 1000) / 10 };
-    });
+    .reduce<Array<DonutSegment & { dash: number; offset: number; percent: number; _nextCum: number }>>(
+      (acc, seg) => {
+        const prevCum = acc.length > 0 ? acc[acc.length - 1]._nextCum : 0;
+        const ratio = seg.value / total;
+        const dash = ratio * circumference;
+        const offset = -prevCum * circumference;
+        acc.push({
+          ...seg,
+          dash,
+          offset,
+          percent: Math.round(ratio * 1000) / 10,
+          _nextCum: prevCum + ratio,
+        });
+        return acc;
+      },
+      []
+    );
 
   const activeSeg = arcs.find((a) => a.label === hovered);
 
