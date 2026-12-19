@@ -373,13 +373,22 @@ def is_non_project_heading(title, project_code, amount, researchers):
     text = clean(title)
     if not text:
         return True
-    if project_code or (amount is not None and amount > 0) or researchers:
-        return False
     compact = re.sub(r"\s+", " ", text).strip()
-    if re.match(r"^(ภาควิชา|สำนักงานคณบดี|รวมทั้งสิ้น|รวมทั้งหมด|หมายเหตุ)", compact):
-        return True
-    if re.match(r"^ทุน(นักวิจัย|พัฒนานักวิจัย|วิจัย)", compact) and len(compact) <= 60:
-        return True
+    res_text = clean(researchers) or ""
+    res_is_summary = (
+        not res_text
+        or res_text in {"จำนวน", "รวม", "หัวหน้าโครงการ", "-"}
+        or bool(re.fullmatch(r"[\d,.\s]+", res_text))
+    )
+    if not project_code and (amount is None or amount <= 0) and res_is_summary:
+        if re.match(r"^(หน่วยงาน|ภาควิชา|สำนักงานคณบดี|รวมทั้งสิ้น|รวมทั้งหมด|หมายเหตุ)$", compact):
+            return True
+        if re.match(r"^(ภาควิชา|สำนักงานคณบดี|รวมทั้งสิ้น|รวมทั้งหมด|หมายเหตุ)", compact):
+            return True
+        if re.match(r"^ทุน(นักวิจัย|พัฒนานักวิจัย|วิจัย)", compact) and len(compact) <= 60:
+            return True
+    if project_code or (amount is not None and amount > 0) or not res_is_summary:
+        return False
     return False
 
 
@@ -1546,7 +1555,7 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False, original_name
                             else:
                                 totals["skipped_publishers"] += 1
 
-                if dataset_type in {"researcher", "journal_publication", "conference_publication"}:
+                if dataset_type in {"researcher", "journal_publication", "conference_publication", "internal_grant", "external_grant"}:
                     rebuild_publication_departments(cursor)
                 connection.commit()
 

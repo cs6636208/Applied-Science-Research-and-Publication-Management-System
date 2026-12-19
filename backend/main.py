@@ -365,8 +365,8 @@ def compute_unmapped_department_reason(item):
             break
 
     if not has_thai_internal:
-        return "ชื่อผู้วิจัยภายในเป็นภาษาอังกฤษล้วน (ไม่นำชื่อภาษาอังกฤษมาจับคู่ภาควิชา)"
-    return "ไม่พบชื่อผู้วิจัยภายในในทำเนียบบุคลากรปัจจุบัน (อาจเกษียณ ลาออก ย้ายหน่วยงาน หรืออยู่ต่างคณะ)"
+        return "ชื่อผู้วิจัยภายในเป็นภาษาอังกฤษล้วน (รอข้อมูลชื่อภาษาอังกฤษจากงานบุคคล)"
+    return "ผู้วิจัยสังกัดคณะอื่น (ไม่พบรายชื่อในบุคลากรคณะวิทยาศาสตร์ประยุกต์)"
 
 
 def split_authors(authors_str):
@@ -1059,12 +1059,44 @@ def get_publications():
             query += " AND UPPER(TRIM(COALESCE(p.is_student_graduation, ''))) = 'Y'"
 
         if department and department != "ALL":
-            if department.upper() == "UNASSIGNED":
+            dept_upper = department.upper()
+            if dept_upper == "UNASSIGNED":
                 query += """
                     AND NOT EXISTS (
                         SELECT 1
                         FROM publication_departments pd_filter
                         WHERE pd_filter.publication_id = p.id
+                    )
+                """
+            elif dept_upper == "OTHER_FACULTY":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM publication_authors pa_f
+                        JOIN researchers r_f ON pa_f.researcher_id = r_f.id
+                        WHERE pa_f.publication_id = p.id
+                        AND COALESCE(r_f.is_internal, TRUE) = TRUE
+                        AND (COALESCE(r_f.full_name_th, '') ~ '[ก-๙]' OR COALESCE(r_f.full_name_en, '') ~ '[ก-๙]')
+                    )
+                """
+            elif dept_upper == "NO_INTERNAL":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_authors pa_f
+                        JOIN researchers r_f ON pa_f.researcher_id = r_f.id
+                        WHERE pa_f.publication_id = p.id
+                        AND COALESCE(r_f.is_internal, TRUE) = TRUE
                     )
                 """
             else:
@@ -1645,12 +1677,44 @@ def export_publications():
                 params.append(publication_type)
 
         if department and department != "ALL":
-            if department.upper() == "UNASSIGNED":
+            dept_upper = department.upper()
+            if dept_upper == "UNASSIGNED":
                 query += """
                     AND NOT EXISTS (
                         SELECT 1
                         FROM publication_departments pd_filter
                         WHERE pd_filter.publication_id = p.id
+                    )
+                """
+            elif dept_upper == "OTHER_FACULTY":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM publication_authors pa_f
+                        JOIN researchers r_f ON pa_f.researcher_id = r_f.id
+                        WHERE pa_f.publication_id = p.id
+                        AND COALESCE(r_f.is_internal, TRUE) = TRUE
+                        AND (COALESCE(r_f.full_name_th, '') ~ '[ก-๙]' OR COALESCE(r_f.full_name_en, '') ~ '[ก-๙]')
+                    )
+                """
+            elif dept_upper == "NO_INTERNAL":
+                query += """
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_departments pd_filter
+                        WHERE pd_filter.publication_id = p.id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM publication_authors pa_f
+                        JOIN researchers r_f ON pa_f.researcher_id = r_f.id
+                        WHERE pa_f.publication_id = p.id
+                        AND COALESCE(r_f.is_internal, TRUE) = TRUE
                     )
                 """
             else:

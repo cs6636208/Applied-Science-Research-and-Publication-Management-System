@@ -93,11 +93,12 @@ export default function HomePage() {
   const heroSearchRef = useRef<HTMLFormElement | null>(null);
   const [selectedKpiYear, setSelectedKpiYear] = useState<string>("2569");
 
-  // Edit Targets Modal State
+  // Edit Targets Modal State (stored as strings so clearing input never forces a leading "0")
   const [showTargetModal, setShowTargetModal] = useState(false);
-  const [editScopusTarget, setEditScopusTarget] = useState(290);
-  const [editInterTarget, setEditInterTarget] = useState(80);
-  const [editIndustryTarget, setEditIndustryTarget] = useState(4);
+  const [editScopusTarget, setEditScopusTarget] = useState("290");
+  const [editInterTarget, setEditInterTarget] = useState("80");
+  const [editIndustryTarget, setEditIndustryTarget] = useState("4");
+  const [targetFormError, setTargetFormError] = useState<string | null>(null);
   const [isSavingTargets, setIsSavingTargets] = useState(false);
 
   // Plan Dept Report Modal State
@@ -137,9 +138,9 @@ export default function HomePage() {
         const data = await res.json();
         setKpiData(data);
         setCached(`kpi:${year}`, data);
-        setEditScopusTarget(data.targets?.scopus || 290);
-        setEditInterTarget(data.targets?.international || 80);
-        setEditIndustryTarget(data.targets?.industry || 4);
+        setEditScopusTarget(String(data.targets?.scopus ?? 290));
+        setEditInterTarget(String(data.targets?.international ?? 80));
+        setEditIndustryTarget(String(data.targets?.industry ?? 4));
         setApiOffline(false);
       } else {
         setApiOffline(true);
@@ -189,8 +190,33 @@ export default function HomePage() {
     }
   );
 
+  const sanitizePositiveIntInput = (raw: string) =>
+    raw.replace(/\D/g, "").replace(/^0+/, "");
+
+  const openTargetModal = () => {
+    setEditScopusTarget(String(kpiData?.targets?.scopus ?? 290));
+    setEditInterTarget(String(kpiData?.targets?.international ?? 80));
+    setEditIndustryTarget(String(kpiData?.targets?.industry ?? 4));
+    setTargetFormError(null);
+    setShowTargetModal(true);
+  };
+
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
+    const scopusNum = parseInt(editScopusTarget, 10);
+    const interNum = parseInt(editInterTarget, 10);
+    const industryNum = parseInt(editIndustryTarget, 10);
+
+    if (
+      !Number.isFinite(scopusNum) || scopusNum < 1 ||
+      !Number.isFinite(interNum) || interNum < 1 ||
+      !Number.isFinite(industryNum) || industryNum < 1
+    ) {
+      setTargetFormError("กรุณากรอกเป้าหมายเป็นจำนวนเต็มมากกว่า 0 ให้ครบทั้ง 3 ข้อ");
+      return;
+    }
+
+    setTargetFormError(null);
     setIsSavingTargets(true);
     try {
       const res = await fetch(apiUrl("/api/kpi/targets"), {
@@ -198,17 +224,20 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fiscal_year: selectedKpiYear,
-          scopus_target: editScopusTarget,
-          international_target: editInterTarget,
-          industry_target: editIndustryTarget,
+          scopus_target: scopusNum,
+          international_target: interNum,
+          industry_target: industryNum,
         }),
       });
       if (res.ok) {
         setShowTargetModal(false);
         fetchKpiStats(selectedKpiYear);
+      } else {
+        setTargetFormError("ไม่สามารถบันทึกเป้าหมายได้ กรุณาลองใหม่อีกครั้ง");
       }
     } catch {
       setApiOffline(true);
+      setTargetFormError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้");
       console.warn("Unable to save KPI targets while Backend API is offline.");
     } finally {
       setIsSavingTargets(false);
@@ -581,7 +610,7 @@ export default function HomePage() {
 
               <button
                 type="button"
-                onClick={() => setShowTargetModal(true)}
+                onClick={openTargetModal}
                 className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-gray-500" />
@@ -1013,7 +1042,7 @@ export default function HomePage() {
           <div className="w-full max-w-md rounded-lg border border-gray-200 bg-white shadow-xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
               <h3 className="font-heading text-sm font-bold text-gray-900">
-                กำหนดเป้าหมายตัวชี้วัด (ปีงบประมาณ {selectedKpiYear})
+                กำหนดเป้าหมายตัวชี้วัด ({selectedKpiYear === "ALL" ? "ทั้งหมดสะสม" : `ปีงบประมาณ ${selectedKpiYear}`})
               </h3>
               <button
                 type="button"
@@ -1025,47 +1054,77 @@ export default function HomePage() {
             </div>
 
             <form onSubmit={handleSaveTargets} className="p-5 space-y-4">
+              {targetFormError && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {targetFormError}
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label
+                  htmlFor="target-scopus"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
                   1. เป้าหมายตีพิมพ์ในฐานข้อมูล Scopus (เรื่อง)
                 </label>
                 <input
-                  type="number"
-                  min="1"
+                  id="target-scopus"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="กรอกจำนวน เช่น 290"
                   value={editScopusTarget}
-                  onChange={(e) => setEditScopusTarget(parseInt(e.target.value, 10) || 0)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
-                  required
+                  onChange={(e) => {
+                    setEditScopusTarget(sanitizePositiveIntInput(e.target.value));
+                    if (targetFormError) setTargetFormError(null);
+                  }}
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 tabular-nums placeholder:text-gray-400 focus:border-[#C2410C] focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-gray-500">เกณฑ์มาตรฐานแผนงานคณะ: 290 เรื่อง</p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label
+                  htmlFor="target-inter"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
                   2. เป้าหมายความร่วมมือนานาชาติ (เรื่อง)
                 </label>
                 <input
-                  type="number"
-                  min="1"
+                  id="target-inter"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="กรอกจำนวน เช่น 80"
                   value={editInterTarget}
-                  onChange={(e) => setEditInterTarget(parseInt(e.target.value, 10) || 0)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
-                  required
+                  onChange={(e) => {
+                    setEditInterTarget(sanitizePositiveIntInput(e.target.value));
+                    if (targetFormError) setTargetFormError(null);
+                  }}
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 tabular-nums placeholder:text-gray-400 focus:border-[#C2410C] focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-gray-500">เกณฑ์มาตรฐานแผนงานคณะ: 80 เรื่อง</p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label
+                  htmlFor="target-industry"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
                   3. เป้าหมายความร่วมมือภาคอุตสาหกรรม (เรื่อง)
                 </label>
                 <input
-                  type="number"
-                  min="1"
+                  id="target-industry"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="กรอกจำนวน เช่น 4"
                   value={editIndustryTarget}
-                  onChange={(e) => setEditIndustryTarget(parseInt(e.target.value, 10) || 0)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
-                  required
+                  onChange={(e) => {
+                    setEditIndustryTarget(sanitizePositiveIntInput(e.target.value));
+                    if (targetFormError) setTargetFormError(null);
+                  }}
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 tabular-nums placeholder:text-gray-400 focus:border-[#C2410C] focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-gray-500">เกณฑ์มาตรฐานแผนงานคณะ: 4 เรื่อง</p>
               </div>

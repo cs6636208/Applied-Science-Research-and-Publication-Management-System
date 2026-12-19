@@ -1060,7 +1060,9 @@ export default function RecordsPage() {
                     {department}
                   </option>
                 ))}
-                <option value="UNASSIGNED">ยังไม่ระบุภาควิชา (ดูสาเหตุ)</option>
+                <option value="OTHER_FACULTY">สังกัดคณะอื่น (ไม่พบในทำเนียบคณะวิทย์ฯ)</option>
+                <option value="NO_INTERNAL">ไม่มีข้อมูลผู้วิจัยภายใน</option>
+                <option value="UNASSIGNED">ไม่สามารถระบุภาควิชาทั้งหมด</option>
               </select>
 
               <select
