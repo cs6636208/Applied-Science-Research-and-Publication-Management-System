@@ -228,7 +228,7 @@ export default function InstantSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-slate-950/45 px-3 pt-16 sm:pt-24 backdrop-blur-[3px] animate-[fadeIn_120ms_ease-out]"
+      className="fixed inset-0 z-80 flex items-start justify-center bg-slate-950/45 px-3 pt-16 sm:pt-24 backdrop-blur-[3px] animate-[fadeIn_120ms_ease-out]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
