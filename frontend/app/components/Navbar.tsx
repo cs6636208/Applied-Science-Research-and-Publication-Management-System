@@ -17,70 +17,49 @@ const NAV_ITEMS = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const isHome = pathname === "/";
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  // Track scroll position to compact the utility bar smoothly while keeping Navbar locked
   useEffect(() => {
     const handleScroll = () => {
-      setScrolled(window.scrollY > 18);
+      setScrolled(window.scrollY > 24);
     };
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  // Matches research.kmutnb.ac.th: transparent over Home hero, crisp white when scrolled or on sub-pages
+  const isTransparent = isHome && !scrolled && !mobileOpen;
+
   return (
     <>
       <header
         className={`fixed top-0 inset-x-0 z-50 w-full transition-all duration-200 ${
-          scrolled
-            ? "bg-white/95 backdrop-blur-xl border-b border-gray-200/95 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.16),0_2px_6px_-2px_rgba(15,23,42,0.06)]"
-            : "bg-white/94 backdrop-blur-md border-b border-gray-200/90 shadow-[0_1px_3px_rgba(15,23,42,0.06),0_6px_16px_-6px_rgba(15,23,42,0.07)]"
+          isTransparent
+            ? "bg-transparent border-b border-transparent"
+            : "bg-white border-b border-[#E6E9F4] shadow-[0_2px_10px_rgba(99,115,175,0.08)]"
         }`}
       >
-        {/* Subtle 3px institutional top rule */}
-        <div className="h-[3px] w-full bg-gradient-to-r from-[#EAB308] via-[#EA580C] to-[#B91C1C]" />
-
-        {/* Official Institutional Utility Bar — smoothly collapses when scrolled */}
-        <div
-          className={`hidden sm:block overflow-hidden bg-[#F7F6F3] transition-all duration-200 ${
-            scrolled
-              ? "max-h-0 border-b-0 opacity-0"
-              : "max-h-10 border-b border-gray-200/80 opacity-100"
-          }`}
-        >
-          <div className="flex w-full items-center justify-between px-4 py-1.5 text-[11px] text-gray-600 sm:px-6 lg:px-8">
-            <span className="font-medium text-gray-700">
-              คณะวิทยาศาสตร์ประยุกต์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
-            </span>
-            <div className="flex items-center gap-4">
-              <span>ส่วนงานวิจัย สำนักงานคณบดี • โทร. 02-555-2000 ต่อ 4243</span>
-              <span className="text-gray-300">|</span>
-              <span className="font-semibold text-[#B45309]">ปีงบประมาณ พ.ศ. 2569</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Main Locked Header Row: Logo on Left, Navigation Menu Aligned Right */}
-        <div className="flex h-16 w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
-          {/* Brand Logo Only */}
+        <div className="flex h-17 w-full items-center justify-between gap-6 px-5 sm:px-8 lg:px-12 xl:px-16">
+          {/* Logo left */}
           <Link
             href="/"
             onMouseEnter={() => prefetchRouteData("/")}
             aria-label="หน้าแรก ระบบบริหารจัดการงานวิจัยและผลงานตีพิมพ์ คณะวิทยาศาสตร์ประยุกต์"
-            className="flex items-center shrink-0 transition-transform duration-150 hover:scale-[1.03]"
+            className="flex items-center shrink-0"
           >
             <img
               src="/sci-kmutnb-logo.png"
               alt="ตราคณะวิทยาศาสตร์ประยุกต์ มจพ."
-              className="h-11 w-11 object-contain drop-shadow-[0_2px_4px_rgba(15,23,42,0.12)]"
+              className="h-11 w-11 object-contain"
             />
           </Link>
 
-          {/* Desktop Navigation — Aligned Right with Hover Prefetching */}
+          {/* Clean single-row links — mint active state like research.kmutnb.ac.th */}
           <nav
-            className="hidden lg:flex h-full items-center gap-1 ml-auto"
+            className="hidden lg:flex items-center gap-6 ml-auto"
             aria-label="เมนูหลัก"
           >
             {NAV_ITEMS.map((item) => {
@@ -93,26 +72,31 @@ export default function Navbar() {
                   prefetch={true}
                   onMouseEnter={() => prefetchRouteData(item.href)}
                   onFocus={() => prefetchRouteData(item.href)}
-                  className={`relative flex h-full items-center px-3.5 text-[13px] font-medium transition-colors ${
+                  className={`text-[14px] font-medium transition-colors whitespace-nowrap ${
                     isActive
-                      ? "text-[#C2410C] font-semibold"
-                      : "text-gray-600 hover:text-gray-950"
+                      ? "text-[#5EC4B2] font-semibold"
+                      : isTransparent
+                      ? "text-white/95 hover:text-[#7CE0CE]"
+                      : "text-[#4B5563] hover:text-[#5EC4B2]"
                   }`}
                 >
                   {item.label}
-                  {isActive && (
-                    <span className="absolute inset-x-3 bottom-0 h-[2.5px] rounded-t-full bg-gradient-to-r from-[#EA580C] to-[#C2410C]" />
-                  )}
                 </Link>
               );
             })}
           </nav>
 
+          {/* Right-side mint button slot reserved for Login / Sign In (future RBAC) */}
+
           {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white p-2 text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-gray-900"
+            className={`lg:hidden inline-flex items-center justify-center rounded border p-2 transition-colors ${
+              isTransparent
+                ? "border-white/40 bg-white/10 text-white hover:bg-white/20"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
             aria-label="เปิดหรือปิดเมนูหลัก"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -122,7 +106,7 @@ export default function Navbar() {
         {/* Mobile Drawer */}
         {mobileOpen && (
           <nav
-            className="lg:hidden border-t border-gray-200 bg-white/98 px-4 py-2 space-y-0.5 shadow-lg"
+            className="lg:hidden border-t border-[#E6E9F4] bg-white px-4 py-3 space-y-1 shadow-md"
             aria-label="เมนูมือถือ"
           >
             {NAV_ITEMS.map((item) => {
@@ -135,10 +119,10 @@ export default function Navbar() {
                   prefetch={true}
                   onTouchStart={() => prefetchRouteData(item.href)}
                   onClick={() => setMobileOpen(false)}
-                  className={`block rounded-lg px-3 py-2.5 text-sm font-medium ${
+                  className={`block rounded px-3 py-2 text-sm font-medium transition-colors ${
                     isActive
-                      ? "bg-orange-50 text-[#C2410C] font-semibold"
-                      : "text-gray-700 hover:bg-gray-50"
+                      ? "bg-[#EFFAF8] text-[#3FA896] font-semibold"
+                      : "text-[#4B5563] hover:bg-[#F5F6FB]"
                   }`}
                 >
                   {item.label}
@@ -149,8 +133,8 @@ export default function Navbar() {
         )}
       </header>
 
-      {/* Fixed Header Spacer so page content never slides under locked Navbar */}
-      <div className="h-[67px] sm:h-[96px] shrink-0" aria-hidden="true" />
+      {/* Only reserve top spacer on sub-pages; Home hero extends cleanly beneath transparent navbar */}
+      {!isHome && <div className="h-17 shrink-0" aria-hidden="true" />}
     </>
   );
 }

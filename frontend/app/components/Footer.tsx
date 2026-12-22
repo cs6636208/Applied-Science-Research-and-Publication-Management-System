@@ -1,132 +1,204 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, MapPin, Phone } from "lucide-react";
+import { ArrowUp, Building2, ExternalLink, MapPin, Phone } from "lucide-react";
 
 export default function Footer() {
-  return (
-    <footer className="mt-auto bg-[#1E293B] text-slate-300">
-      {/* KMUTNB 3px Institutional Gold-Orange-Crimson Top Accent Rule */}
-      <div className="h-[3px] w-full bg-gradient-to-r from-[#EAB308] via-[#EA580C] to-[#B91C1C]" />
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
-      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
-          {/* Institutional Crest & Contact */}
-          <div className="flex items-start gap-4 max-w-md">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/95 p-1.5 shadow-sm">
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 320);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  return (
+    <footer className="relative mt-auto border-t border-[#DCE1F2] bg-[#EEF1FB] text-[#374151]">
+      {/* Subtle signature top accent line matching the Executive Summary Bar */}
+      <div
+        aria-hidden="true"
+        className="h-1 w-full bg-linear-to-r from-[#5EC4B2] via-[#7F91EE] to-[#5EC4B2]"
+      />
+
+      <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 lg:px-12">
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">
+          {/* Column 1 (4 cols): Faculty Identity & Contact */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="flex items-center gap-3.5">
               <img
                 src="/sci-kmutnb-logo.png"
                 alt="ตราคณะวิทยาศาสตร์ประยุกต์ มจพ."
-                className="h-full w-full object-contain"
+                className="h-12 w-12 shrink-0 object-contain"
               />
+              <div className="min-w-0">
+                <p className="font-heading text-[15px] font-bold text-[#1F2937] leading-snug">
+                  คณะวิทยาศาสตร์ประยุกต์
+                </p>
+                <p className="text-xs text-[#5B6472] leading-snug">
+                  มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
+                </p>
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <p className="font-heading text-sm font-semibold text-white leading-snug">
-                คณะวิทยาศาสตร์ประยุกต์
-                <br />
-                มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
-              </p>
-              <p className="flex items-start gap-1.5 text-xs leading-relaxed text-slate-400">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+
+            <div className="space-y-2 text-[13px] text-[#4B5563]">
+              <p className="flex items-start gap-2 leading-relaxed">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#5EC4B2]" />
                 <span>
-                  1518 ถนนประชาราษฎร์ 1 แขวงวงศ์สว่าง เขตบางซื่อ กรุงเทพมหานคร 10800
+                  1518 ถนนประชาราษฎร์ 1 แขวงวงศ์สว่าง
+                  <br />
+                  เขตบางซื่อ กรุงเทพมหานคร 10800
                 </span>
               </p>
-              <p className="flex items-center gap-1.5 text-xs text-slate-400">
-                <Phone className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
-                <span>ส่วนงานวิจัย สำนักงานคณบดี • โทร. 02-555-2000 ต่อ 4243</span>
+              <p className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 shrink-0 text-[#7F91EE]" />
+                <span>ส่วนงานวิจัย สำนักงานคณบดี</span>
+              </p>
+              <p className="flex items-center gap-2">
+                <Phone className="h-4 w-4 shrink-0 text-[#7F91EE]" />
+                <span className="tabular-nums">02-555-2000 ต่อ 4243</span>
               </p>
             </div>
           </div>
 
-          {/* Footer Navigation Columns */}
-          <div className="flex flex-wrap gap-x-10 gap-y-6 text-xs">
-            <div className="space-y-2.5">
-              <p className="font-heading font-semibold text-amber-300 tracking-wide">
-                เมนูระบบสารสนเทศ
-              </p>
-              <ul className="space-y-2 text-slate-300">
-                <li>
-                  <Link href="/dashboard" className="hover:text-amber-300 transition">
-                    แดชบอร์ดภาพรวมสถิติ
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/records" className="hover:text-amber-300 transition">
-                    ทะเบียนผลงานตีพิมพ์
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/projects" className="hover:text-amber-300 transition">
-                    ทะเบียนทุนและโครงการวิจัย
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/researchers" className="hover:text-amber-300 transition">
-                    ทำเนียบคณาจารย์และนักวิจัย
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/upload" className="hover:text-amber-300 transition">
-                    นำเข้าข้อมูล Excel
-                  </Link>
-                </li>
-              </ul>
-            </div>
+          {/* Column 2 (3 cols): Main Research Database Links */}
+          <div className="lg:col-span-3 space-y-3.5">
+            <h3 className="font-heading text-[13px] font-bold text-[#1F2937] tracking-wide">
+              ฐานข้อมูลงานวิจัย
+            </h3>
+            <ul className="space-y-2.5 text-[13px] text-[#4B5563]">
+              <li>
+                <Link href="/records" className="hover:text-[#5668CD] transition-colors">
+                  ผลงานตีพิมพ์ทั้งหมด
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/records?type=Journal%20Article"
+                  className="hover:text-[#5668CD] transition-colors"
+                >
+                  บทความวารสาร (Publication)
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/records?type=Conference%20Proceeding"
+                  className="hover:text-[#5668CD] transition-colors"
+                >
+                  บทความประชุมวิชาการ (Proceeding)
+                </Link>
+              </li>
+              <li>
+                <Link href="/projects" className="hover:text-[#5668CD] transition-colors">
+                  ทุนและโครงการวิจัย
+                </Link>
+              </li>
+              <li>
+                <Link href="/researchers" className="hover:text-[#5668CD] transition-colors">
+                  คณาจารย์และนักวิจัย
+                </Link>
+              </li>
+            </ul>
+          </div>
 
-            <div className="space-y-2.5">
-              <p className="font-heading font-semibold text-amber-300 tracking-wide">
-                หน่วยงานและระบบที่เกี่ยวข้อง
-              </p>
-              <ul className="space-y-2 text-slate-300">
-                <li>
-                  <a
-                    href="https://research.kmutnb.ac.th/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 hover:text-amber-300 transition"
-                  >
-                    <span>ฐานข้อมูลงานวิจัย มจพ.</span>
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="http://sci.kmutnb.ac.th/rp/home"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 hover:text-amber-300 transition"
-                  >
-                    <span>ระบบเสนอโครงการวิจัยคณะฯ</span>
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="https://stri.kmutnb.ac.th/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 hover:text-amber-300 transition"
-                  >
-                    <span>สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี (STRI)</span>
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
-                  </a>
-                </li>
-              </ul>
-            </div>
+          {/* Column 3 (2 cols): Analytics & Operations */}
+          <div className="lg:col-span-2 space-y-3.5">
+            <h3 className="font-heading text-[13px] font-bold text-[#1F2937] tracking-wide">
+              รายงานและการจัดการ
+            </h3>
+            <ul className="space-y-2.5 text-[13px] text-[#4B5563]">
+              <li>
+                <Link href="/dashboard" className="hover:text-[#5668CD] transition-colors">
+                  แดชบอร์ดภาพรวม
+                </Link>
+              </li>
+              <li>
+                <Link href="/#kpi-section" className="hover:text-[#5668CD] transition-colors">
+                  ตัวชี้วัดแผนงาน (KPI)
+                </Link>
+              </li>
+              <li>
+                <Link href="/upload" className="hover:text-[#5668CD] transition-colors">
+                  นำเข้าข้อมูล Excel
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 4 (3 cols): Related External Systems */}
+          <div className="lg:col-span-3 space-y-3.5">
+            <h3 className="font-heading text-[13px] font-bold text-[#1F2937] tracking-wide">
+              ระบบที่เกี่ยวข้อง
+            </h3>
+            <ul className="space-y-2.5 text-[13px] text-[#4B5563]">
+              <li>
+                <a
+                  href="https://research.kmutnb.ac.th/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 hover:text-[#5668CD] transition-colors"
+                >
+                  <span>ฐานข้อมูลงานวิจัย มจพ.</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#8B93A3]" />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="http://sci.kmutnb.ac.th/rp/home"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 hover:text-[#5668CD] transition-colors"
+                >
+                  <span>ระบบเสนอโครงการวิจัยคณะฯ</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#8B93A3]" />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://stri.kmutnb.ac.th/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 hover:text-[#5668CD] transition-colors"
+                >
+                  <span>สำนักวิจัยวิทยาศาสตร์และเทคโนโลยี</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#8B93A3]" />
+                </a>
+              </li>
+            </ul>
           </div>
         </div>
       </div>
 
-      {/* Bottom Legal Bar */}
-      <div className="border-t border-slate-700/70 bg-[#151F2E]">
-        <div className="mx-auto flex max-w-7xl flex-col gap-1.5 px-4 py-3.5 text-[11px] text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+      {/* Bottom Copyright Strip */}
+      <div className="border-t border-[#DCE1F2] bg-[#E5EAF8]">
+        <div className="mx-auto flex max-w-7xl flex-col gap-1.5 px-5 py-4 text-xs text-[#4B5563] sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-12">
           <span>
-            © {new Date().getFullYear() + 543} ระบบบริหารจัดการงานวิจัยและผลงานตีพิมพ์ คณะวิทยาศาสตร์ประยุกต์ มจพ.
+            &copy; 2569 คณะวิทยาศาสตร์ประยุกต์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
           </span>
-          <span className="text-slate-500">
-            Faculty of Applied Science • King Mongkut&apos;s University of Technology North Bangkok
+          <span className="text-[#6B7280]">
+            Faculty of Applied Science &middot; KMUTNB
           </span>
         </div>
       </div>
+
+      {/* Clean Scroll-to-Top Button (appears only after scrolling down) */}
+      <button
+        type="button"
+        onClick={scrollToTop}
+        aria-label="เลื่อนขึ้นด้านบนสุด"
+        className={`fixed bottom-6 right-6 z-40 flex h-10 w-10 items-center justify-center rounded-md bg-[#7F91EE] text-white shadow-[0_6px_16px_-4px_rgba(99,115,175,0.45)] transition-all duration-200 hover:bg-[#6C7FE4] ${
+          showScrollTop
+            ? "translate-y-0 opacity-100 pointer-events-auto"
+            : "translate-y-3 opacity-0 pointer-events-none"
+        }`}
+      >
+        <ArrowUp className="h-4 w-4" />
+      </button>
     </footer>
   );
 }

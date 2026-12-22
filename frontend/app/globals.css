@@ -1,35 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --surface-canvas: #eef1f6;
+  /* Inspired by research.kmutnb.ac.th official color system */
+  --surface-canvas: #f5f6fb;
   --surface-card: #ffffff;
-  --surface-muted: #f3f5f8;
-  --border-default: #dde2eb;
-  --border-strong: #c8d0dc;
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
-  --brand-primary: #c2410c;
-  --brand-hover: #9a3412;
-  --brand-gold: #d97706;
-  --status-green: #15803d;
-  --status-red: #b91c1c;
+  --surface-muted: #f0f2f9;
+  --border-default: #e6e9f4;
+  --border-strong: #d3d8ea;
+  --text-primary: #374151;
+  --text-strong: #1f2937;
+  --text-secondary: #5b6472;
+  --text-muted: #7c8594;
 
-  /* Multi-layered physical elevation tokens (ambient + contact + top specular) */
-  --shadow-card:
-    0 1px 1px rgba(15, 23, 42, 0.04),
-    0 4px 10px -2px rgba(15, 23, 42, 0.06),
-    0 12px 24px -10px rgba(15, 23, 42, 0.07);
-  --shadow-card-hover:
-    0 2px 4px rgba(15, 23, 42, 0.06),
-    0 12px 24px -6px rgba(15, 23, 42, 0.12),
-    0 22px 40px -16px rgba(194, 65, 12, 0.10);
-  --shadow-float:
-    0 4px 12px -2px rgba(15, 23, 42, 0.09),
-    0 20px 42px -12px rgba(15, 23, 42, 0.16);
-  --shadow-recessed:
-    inset 0 1px 3px rgba(15, 23, 42, 0.08),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.03);
+  /* Primary Periwinkle Blue + Secondary Mint Teal (exact match to KMUTNB Research DB) */
+  --brand-primary: #7f91ee;
+  --brand-hover: #6c7fe4;
+  --brand-periwinkle: #8a9af0;
+  --brand-mint: #5ec4b2;
+  --brand-mint-dark: #49ad9b;
+  --status-green: #166534;
+  --status-red: #991b1b;
+  --accent-coral: #f29a9a;
+
+  /* Soft airy elevation matching research.kmutnb.ac.th */
+  --shadow-card: 0 2px 10px rgba(99, 115, 175, 0.07);
+  --shadow-card-hover: 0 8px 22px -6px rgba(99, 115, 175, 0.18);
+  --shadow-float: 0 10px 26px -8px rgba(79, 96, 168, 0.18);
+  --shadow-recessed: inset 0 1px 2px rgba(99, 115, 175, 0.08);
 }
 
 @theme inline {
@@ -52,10 +49,6 @@ body {
   margin: 0;
   overflow-x: clip;
   background-color: var(--surface-canvas);
-  background-image:
-    radial-gradient(ellipse 75% 36% at 50% 0%, rgba(255, 255, 255, 0.92) 0%, rgba(238, 241, 246, 0) 100%),
-    radial-gradient(ellipse 40% 28% at 10% 18%, rgba(254, 215, 170, 0.18) 0%, rgba(238, 241, 246, 0) 100%),
-    radial-gradient(ellipse 35% 28% at 92% 24%, rgba(254, 243, 199, 0.22) 0%, rgba(238, 241, 246, 0) 100%);
   color: var(--text-primary);
   font-family: "Sarabun", "TH Sarabun New", "Leelawadee UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -73,7 +66,7 @@ h4 {
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(-2px);
   }
   to {
     opacity: 1;
@@ -81,59 +74,65 @@ h4 {
   }
 }
 
-/* Level 1: Dimensional static surface card with soft top bevel */
-.surface-card {
-  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
-  border: 1px solid var(--border-default);
-  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+/* Signature Periwinkle Wave Band (stats strip, sub-page banners) */
+.kmutnb-periwinkle-band {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(120deg, #8696ef 0%, #8f9ef2 55%, #7e8fed 100%);
+}
+.kmutnb-periwinkle-band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 46% 170% at 88% 120%, transparent 56%, rgba(255, 255, 255, 0.14) 56.5%, transparent 59%),
+    radial-gradient(ellipse 52% 180% at 96% 125%, transparent 62%, rgba(255, 255, 255, 0.12) 62.5%, transparent 65%),
+    radial-gradient(ellipse 35% 150% at 8% -20%, transparent 54%, rgba(255, 255, 255, 0.08) 54.5%, transparent 57%);
 }
 
-/* Level 2: Interactive liftable tactile card */
-.surface-card-hover {
-  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
+/* Clean airy white card */
+.surface-card {
+  background-color: var(--surface-card);
   border: 1px solid var(--border-default);
-  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms ease;
+  box-shadow: var(--shadow-card);
+}
+
+/* Interactive liftable card */
+.surface-card-hover {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-card);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
 .surface-card-hover:hover {
-  transform: translateY(-2.5px);
-  border-color: rgba(234, 88, 12, 0.32);
-  box-shadow: var(--shadow-card-hover), inset 0 1px 0 rgba(255, 255, 255, 1);
+  transform: translateY(-2px);
+  border-color: #c7d0f6;
+  box-shadow: var(--shadow-card-hover);
 }
 .surface-card-hover:active {
-  transform: translateY(-0.5px);
+  transform: translateY(0);
 }
 
-/* Level 3: Floating foreground elements (overlapping stat tiles, search popovers, modals) */
 .surface-float {
-  background: linear-gradient(180deg, #ffffff 0%, #fdfeff 100%);
-  border: 1px solid rgba(215, 222, 232, 0.95);
-  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 1);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-float);
 }
 
-/* Recessed inner trays & segmented control tracks */
 .surface-recessed {
-  background-color: #f3f5f8;
-  border: 1px solid #e2e7ef;
+  background-color: #f0f2f9;
+  border: 1px solid #e2e6f3;
   box-shadow: var(--shadow-recessed);
 }
 
-/* Soft Institutional Sub-Page Header Banner (Warm Ivory -> Crisp White + 3% Micro-Dot Pattern) */
+/* Sub-page banner styled after research.kmutnb.ac.th */
 .page-header-institutional {
   position: relative;
   overflow: hidden;
   background-color: #ffffff;
-  background-image:
-    radial-gradient(rgba(194, 65, 12, 0.055) 1px, transparent 1px),
-    linear-gradient(135deg, #fffcf6 0%, #ffffff 58%, #f7f9fc 100%);
-  background-size: 18px 18px, 100% 100%;
-  border: 1px solid #e5dfd5;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 8px 22px -10px rgba(15, 23, 42, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-card);
 }
 .page-header-institutional::before {
   content: "";
@@ -141,54 +140,57 @@ h4 {
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #eab308 0%, #ea580c 55%, #b91c1c 100%);
+  height: 4px;
+  background: linear-gradient(90deg, #7f91ee 0%, #5ec4b2 100%);
 }
 
-/* Alternating Warm Ivory Section Header Tint */
 .section-header-warm {
-  background: linear-gradient(90deg, #fbf8f3 0%, #ffffff 72%);
-  border-bottom: 1px solid #ebe5db;
+  background-color: #f8f9fd;
+  border-bottom: 1px solid var(--border-default);
 }
 
-/* Institutional Left Vertical Accent Bar for Section Headings */
 .section-accent-bar {
   position: relative;
-  padding-left: 0.875rem;
+  padding-left: 0.75rem;
 }
 .section-accent-bar::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 0.15rem;
-  bottom: 0.15rem;
-  width: 4px;
+  top: 0.2rem;
+  bottom: 0.2rem;
+  width: 3px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #ea580c 0%, #d97706 100%);
+  background-color: var(--brand-mint);
 }
 
-/* Tactile primary button with top bevel & press physics */
+/* Primary Periwinkle Button (matches View Profile / Search / Submit on research.kmutnb.ac.th) */
 .btn-primary {
-  background: linear-gradient(180deg, #de5317 0%, #b83a09 100%);
-  border: 1px solid #9a3412;
+  background-color: var(--brand-primary);
+  border: 1px solid #7284e8;
   color: #ffffff;
-  box-shadow:
-    0 1px 2px rgba(154, 52, 18, 0.28),
-    0 6px 14px -4px rgba(194, 65, 12, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26);
-  transition: transform 120ms ease, box-shadow 150ms ease, filter 150ms ease;
+  box-shadow: 0 2px 6px rgba(127, 145, 238, 0.28);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.04);
-  transform: translateY(-1px);
-  box-shadow:
-    0 2px 4px rgba(154, 52, 18, 0.3),
-    0 10px 20px -6px rgba(194, 65, 12, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  background-color: var(--brand-hover);
+  box-shadow: 0 4px 10px rgba(108, 127, 228, 0.34);
 }
 .btn-primary:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: 0 1px 2px rgba(154, 52, 18, 0.25);
+  background-color: #5e72de;
+}
+
+/* Mint Teal action button (matches Sign In button on research.kmutnb.ac.th) */
+.btn-mint {
+  background-color: var(--brand-mint);
+  border: 1px solid #52b8a6;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(94, 196, 178, 0.25);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+.btn-mint:hover:not(:disabled) {
+  background-color: var(--brand-mint-dark);
+  box-shadow: 0 4px 10px rgba(73, 173, 155, 0.3);
 }
 
 button:not(:disabled) {
