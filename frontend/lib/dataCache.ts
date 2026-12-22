@@ -80,7 +80,7 @@ export function prefetchRouteData(href: string): void {
     void fetchWithCache("publications:default", "/api/publications?");
   } else if (href.startsWith("/projects")) {
     void fetchWithCache("funding-sources", "/api/funding-sources");
-    void fetchWithCache("projects:default", "/api/projects?limit=15&offset=0");
+    void fetchWithCache("projects:default", "/api/projects?limit=20&offset=0");
   } else if (href.startsWith("/researchers")) {
     void fetchWithCache("researchers", "/api/researchers");
   }

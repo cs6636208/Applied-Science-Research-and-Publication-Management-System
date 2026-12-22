@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import time
+from urllib.parse import quote
 
 from database import DATABASE_URL, get_db_connection
 
@@ -134,7 +135,7 @@ class HybridSearchEngine:
                             "badge": "ภาควิชา",
                             "meta": row["name"],
                             "year": None,
-                            "href": f"/records?department={row['name']}",
+                            "href": f"/records?department={quote(str(row['name']), safe='')}",
                             "code": "",
                             "boost": 10,
                             "_primary": _normalize_text(row["name"]),
@@ -208,7 +209,7 @@ class HybridSearchEngine:
                             "badge": badge,
                             "meta": row["dept_text"] or row["journal_name"] or "",
                             "year": year_be,
-                            "href": f"/records?q={title[:60]}",
+                            "href": f"/records?q={quote(title[:60], safe='')}",
                             "code": code_str,
                             "boost": boost,
                             "_primary": _normalize_text(f"{title} {row['title_th'] or ''}"),
@@ -277,7 +278,7 @@ class HybridSearchEngine:
                             "badge": badge,
                             "meta": row["funding_source"] or row["raw_dept"] or "",
                             "year": year_be,
-                            "href": f"/projects?q={q_target}",
+                            "href": f"/projects?q={quote(str(q_target), safe='')}",
                             "code": row["project_code"] or "",
                             "boost": 4 if (year_be and year_be >= 2568) else 1,
                             "_primary": _normalize_text(f"{row['project_code'] or ''} {title} {row['title_en'] or ''}"),
@@ -320,7 +321,7 @@ class HybridSearchEngine:
                             "badge": "นักวิจัย",
                             "meta": row["dept_name"] or "คณะวิทยาศาสตร์ประยุกต์",
                             "year": None,
-                            "href": f"/researchers?q={row['full_name_th'] or name}",
+                            "href": f"/researchers?q={quote(str(row['full_name_th'] or name), safe='')}",
                             "code": "",
                             "boost": min(10, (row["pub_count"] or 0) // 10),
                             "_primary": _normalize_text(f"{name} {row['full_name_en'] or ''}"),

@@ -391,16 +391,27 @@ export default function ResearchersPage() {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
+    const applySearch = (searchStr: string, resetUnset = false) => {
+      const params = new URLSearchParams(searchStr);
       const q = params.get("q") || params.get("search");
       const aff = params.get("type")?.toUpperCase();
       const dept = params.get("department");
+
       if (q) setSearchQuery(q);
+      else if (resetUnset) setSearchQuery("");
+
       if (aff === "CURRENT_STAFF" || aff === "INTERNAL" || aff === "EXTERNAL") {
         setAffiliationTab(aff);
+      } else if (resetUnset) {
+        setAffiliationTab("ALL");
       }
+
       if (dept) setSelectedDepartment(dept);
+      else if (resetUnset) setSelectedDepartment("ALL");
+    };
+
+    const timer = setTimeout(() => {
+      applySearch(window.location.search, false);
       void fetchResearchers();
       fetch(apiUrl("/api/departments"))
         .then((res) => (res.ok ? res.json() : []))
@@ -411,7 +422,19 @@ export default function ResearchersPage() {
         })
         .catch(() => {});
     }, 0);
-    return () => clearTimeout(timer);
+
+    const handleUrlSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ pathname?: string; search?: string }>).detail;
+      if (detail?.pathname === "/researchers") {
+        applySearch(detail.search || "", true);
+      }
+    };
+    window.addEventListener("kmutnb:url-sync", handleUrlSync);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("kmutnb:url-sync", handleUrlSync);
+    };
   }, []);
 
   useRealtimeRefresh(["researchers", "publications", "projects", "import", "database"], () => {

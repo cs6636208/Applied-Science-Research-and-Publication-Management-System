@@ -524,6 +524,7 @@ export default function ProjectsPage() {
   const [statusGroup, setStatusGroup] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [initialized, setInitialized] = useState(false);
+  const [urlSyncTick, setUrlSyncTick] = useState(0);
 
   // Modals
   const [activeProject, setActiveProject] = useState<ProjectDetail | null>(null);
@@ -614,27 +615,59 @@ export default function ProjectsPage() {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
+    const applySearch = (searchStr: string, resetUnset = false) => {
+      const params = new URLSearchParams(searchStr);
       const tag = params.get("tag");
       const program = params.get("program");
       const source = params.get("source");
+      const statusGroupParam = params.get("status_group")?.trim().toUpperCase();
       const q = params.get("q") || params.get("search");
       const year = params.get("year");
       const projectIdParam = params.get("projectId");
 
+      const resolvedKey = (program || tag || "").trim().toUpperCase();
+      const mappedTag = resolvedKey ? LEGACY_TAG_MAP[resolvedKey] : undefined;
+
       if (q) setSearchTerm(q);
+      else if (tag && !mappedTag && !program) setSearchTerm(tag);
+      else if (resetUnset) setSearchTerm("");
+
       if (year) setSelectedYear(year);
+      else if (resetUnset) setSelectedYear("ALL");
+
       if (source === "INTERNAL" || source === "EXTERNAL") {
         setSourceType(source);
+      } else if (mappedTag) {
+        setSourceType(mappedTag.source);
+      } else if (resetUnset) {
+        setSourceType("ALL");
       }
-      const resolvedKey = (program || tag || "").trim().toUpperCase();
-      if (resolvedKey && LEGACY_TAG_MAP[resolvedKey]) {
-        setProgramGroup(LEGACY_TAG_MAP[resolvedKey].program);
-        if (!source) setSourceType(LEGACY_TAG_MAP[resolvedKey].source);
+
+      if (
+        statusGroupParam === "CLOSED" ||
+        statusGroupParam === "ONGOING" ||
+        statusGroupParam === "EXTENDED" ||
+        statusGroupParam === "OVERDUE"
+      ) {
+        setStatusGroup(statusGroupParam);
+      } else if (resetUnset) {
+        setStatusGroup("ALL");
+      }
+
+      if (mappedTag) {
+        setProgramGroup(mappedTag.program);
       } else if (program) {
         setProgramGroup(program.toUpperCase());
+      } else if (resetUnset) {
+        setProgramGroup("ALL");
       }
+
+      if (resetUnset) {
+        setAgencyId("ALL");
+        setCurrentPage(1);
+        setUrlSyncTick((prev) => prev + 1);
+      }
+
       if (projectIdParam && /^\d+$/.test(projectIdParam)) {
         setDetailLoading(true);
         fetch(apiUrl(`/api/projects/${projectIdParam}`))
@@ -645,9 +678,25 @@ export default function ProjectsPage() {
           .catch(() => {})
           .finally(() => setDetailLoading(false));
       }
+    };
+
+    const timer = setTimeout(() => {
+      applySearch(window.location.search, false);
       setInitialized(true);
     }, 0);
-    return () => clearTimeout(timer);
+
+    const handleUrlSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ pathname?: string; search?: string }>).detail;
+      if (detail?.pathname === "/projects") {
+        applySearch(detail.search || "", true);
+      }
+    };
+    window.addEventListener("kmutnb:url-sync", handleUrlSync);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("kmutnb:url-sync", handleUrlSync);
+    };
   }, []);
 
   useEffect(() => {
@@ -657,7 +706,7 @@ export default function ProjectsPage() {
     }, 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialized, currentPage, sourceType, programGroup, agencyId, selectedYear, statusGroup]);
+  }, [initialized, currentPage, sourceType, programGroup, agencyId, selectedYear, statusGroup, urlSyncTick]);
 
   useRealtimeRefresh(["projects", "researchers", "import", "database"], () => {
     if (initialized) {
@@ -1718,38 +1767,85 @@ export default function ProjectsPage() {
                     <span>หัวหน้าโครงการและคณะผู้วิจัย</span>
                   </h3>
                   <div className="flex flex-wrap gap-2">
-                    {activeProject.researchers && activeProject.researchers.length > 0 ? (
-                      activeProject.researchers.map((r, idx) => {
-                        const displayName = `${r.prefix_title ? `${r.prefix_title} ` : ""}${
-                          r.full_name_th || r.full_name_en || "ไม่ระบุชื่อ"
-                        }`;
-                        return (
-                          <Link
-                            key={r.researcher_id || idx}
-                            href={`/researchers?q=${encodeURIComponent(r.full_name_th || r.full_name_en || "")}`}
-                            className="group rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs hover:border-[#AEB9F2] hover:bg-[#F1F3FE]/60 transition"
-                          >
-                            <div className="font-semibold text-gray-900 group-hover:text-[#5668CD]">
-                              {displayName}
+                    {(() => {
+                      const normFellow = (activeProject.fellow_name || "").trim().toLowerCase();
+                      const fellowMatchedInResearchers =
+                        Boolean(normFellow) &&
+                        (activeProject.researchers || []).some((r) => {
+                          const candidates = [
+                            r.full_name_th,
+                            r.full_name_en,
+                            `${r.prefix_title || ""} ${r.full_name_th || ""}`,
+                            `${r.prefix_title || ""} ${r.full_name_en || ""}`,
+                          ]
+                            .map((s) => (s || "").trim().toLowerCase())
+                            .filter(Boolean);
+                          return candidates.some(
+                            (c) => c === normFellow || c.includes(normFellow) || normFellow.includes(c)
+                          );
+                        });
+
+                      return (
+                        <>
+                          {activeProject.researchers && activeProject.researchers.length > 0 ? (
+                            activeProject.researchers.map((r, idx) => {
+                              const displayName = `${r.prefix_title ? `${r.prefix_title} ` : ""}${
+                                r.full_name_th || r.full_name_en || "ไม่ระบุชื่อ"
+                              }`;
+                              const isFellowCard =
+                                Boolean(normFellow) &&
+                                [r.full_name_th, r.full_name_en, displayName]
+                                  .map((s) => (s || "").trim().toLowerCase())
+                                  .some(
+                                    (c) =>
+                                      Boolean(c) &&
+                                      (c === normFellow || c.includes(normFellow) || normFellow.includes(c))
+                                  );
+                              return (
+                                <Link
+                                  key={r.researcher_id || idx}
+                                  href={`/researchers?q=${encodeURIComponent(r.full_name_th || r.full_name_en || "")}`}
+                                  className={`group rounded-lg border px-3 py-2 text-xs transition ${
+                                    isFellowCard
+                                      ? "border-amber-200 bg-amber-50/60 hover:border-amber-300"
+                                      : "border-gray-200 bg-gray-50 hover:border-[#AEB9F2] hover:bg-[#F1F3FE]/60"
+                                  }`}
+                                >
+                                  <div className="font-semibold text-gray-900 group-hover:text-[#5668CD]">
+                                    {displayName}
+                                  </div>
+                                  <div
+                                    className={`text-[11px] ${
+                                      isFellowCard ? "text-amber-800" : "text-gray-500"
+                                    }`}
+                                  >
+                                    {isFellowCard
+                                      ? `ผู้รับทุน${activeProject.nationality ? ` • ${activeProject.nationality}` : ""}`
+                                      : `${r.role || "ผู้วิจัย"}${r.department_name ? ` • ${r.department_name}` : ""}`}
+                                  </div>
+                                </Link>
+                              );
+                            })
+                          ) : (
+                            !activeProject.fellow_name && (
+                              <span className="text-xs text-gray-400">
+                                ไม่พบรายชื่อผู้วิจัยในตารางเชื่อมโยง
+                              </span>
+                            )
+                          )}
+                          {activeProject.fellow_name && !fellowMatchedInResearchers && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs">
+                              <div className="font-semibold text-gray-900">
+                                {activeProject.fellow_name}
+                              </div>
+                              <div className="text-[11px] text-amber-800">
+                                ผู้รับทุน{activeProject.nationality ? ` • ${activeProject.nationality}` : ""}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-gray-500">
-                              {r.role || "ผู้วิจัย"}
-                              {r.department_name ? ` • ${r.department_name}` : ""}
-                            </div>
-                          </Link>
-                        );
-                      })
-                    ) : (
-                      <span className="text-xs text-gray-400">ไม่พบรายชื่อผู้วิจัยในตารางเชื่อมโยง</span>
-                    )}
-                    {activeProject.fellow_name && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs">
-                        <div className="font-semibold text-gray-900">{activeProject.fellow_name}</div>
-                        <div className="text-[11px] text-amber-800">
-                          ผู้รับทุน{activeProject.nationality ? ` • ${activeProject.nationality}` : ""}
-                        </div>
-                      </div>
-                    )}
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 

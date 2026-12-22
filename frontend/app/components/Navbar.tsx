@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { Menu, Search, X } from "lucide-react";
 import { prefetchRouteData } from "@/lib/dataCache";
+import InstantSearchModal from "./InstantSearchModal";
 
 const NAV_ITEMS = [
   { label: "หน้าแรก", href: "/" },
@@ -19,6 +20,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const isHome = pathname === "/";
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -28,6 +30,18 @@ export default function Navbar() {
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setMobileOpen(false);
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   // Matches research.kmutnb.ac.th: transparent over Home hero, crisp white when scrolled or on sub-pages
@@ -86,21 +100,48 @@ export default function Navbar() {
             })}
           </nav>
 
-          {/* Right-side mint button slot reserved for Login / Sign In (future RBAC) */}
+          {/* Quick Search Trigger (Ctrl+K) + Mobile Menu Button */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setSearchOpen(true);
+              }}
+              aria-label="เปิดค้นหาด่วน (Ctrl+K)"
+              className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                isTransparent
+                  ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
+                  : "border-[#DCE1F2] bg-[#F8F9FD] text-[#4B5563] hover:border-[#AEB9F2] hover:bg-[#F1F3FE] hover:text-[#5668CD]"
+              }`}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">ค้นหาด่วน</span>
+              <kbd
+                className={`hidden xl:inline-flex items-center rounded border px-1 py-0.5 text-[10px] font-semibold ${
+                  isTransparent
+                    ? "border-white/30 bg-white/10 text-white/90"
+                    : "border-[#D3D8EA] bg-white text-[#6B7280]"
+                }`}
+              >
+                Ctrl+K
+              </kbd>
+            </button>
 
-          {/* Mobile Menu Button */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className={`lg:hidden inline-flex items-center justify-center rounded border p-2 transition-colors ${
-              isTransparent
-                ? "border-white/40 bg-white/10 text-white hover:bg-white/20"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-            aria-label="เปิดหรือปิดเมนูหลัก"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+            {/* Mobile Menu Button */}
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className={`lg:hidden inline-flex items-center justify-center rounded border p-2 transition-colors ${
+                isTransparent
+                  ? "border-white/40 bg-white/10 text-white hover:bg-white/20"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              aria-label="เปิดหรือปิดเมนูหลัก"
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
 
         {/* Mobile Drawer */}
@@ -135,6 +176,8 @@ export default function Navbar() {
 
       {/* Only reserve top spacer on sub-pages; Home hero extends cleanly beneath transparent navbar */}
       {!isHome && <div className="h-17 shrink-0" aria-hidden="true" />}
+
+      <InstantSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   );
 }

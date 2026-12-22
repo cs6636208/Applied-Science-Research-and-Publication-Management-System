@@ -368,12 +368,55 @@ def find_grant_status(row):
     return None
 
 
+PER_PROJECT_BUDGET_RE = re.compile(
+    r"(?:โคร?งการละ|ทุนละ|เรื่องละ)\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*บาท?"
+)
+
+
+def extract_per_project_budget_note(values):
+    """Extract per-project flat budget from a sheet note row like 'โครงการละ 419,000.00 บาท'."""
+    for value in values.values():
+        text = clean(value)
+        if not text:
+            continue
+        match = PER_PROJECT_BUDGET_RE.search(text)
+        if match:
+            amount = parse_money(match.group(1))
+            if amount is not None and amount > 0:
+                return amount
+    return None
+
+
+def extract_sheet_default_budgets(rows):
+    """Pre-scan grant workbook rows for sheet-level per-project budget notes (e.g., Post-doc-67, PHD-67)."""
+    defaults = {}
+    for sheet, _, values, _ in rows:
+        if sheet in defaults:
+            continue
+        title = find_grant_title(values)
+        code = clean_id_str(
+            find_column(values, "เลขที่สัญญารับทุน", "เลขที่สัญญา", "เลขที่คำรับรอง", "รหัสโครงการ", "proposalid")
+        )
+        researchers = find_grant_researchers(values)
+        # Only inspect footer/note rows (never real project rows with researcher or contract code + title)
+        if code and researchers:
+            continue
+        if title and not PER_PROJECT_BUDGET_RE.match(title) and (code or researchers):
+            continue
+        note_amount = extract_per_project_budget_note(values)
+        if note_amount is not None:
+            defaults[sheet] = note_amount
+    return defaults
+
+
 def is_non_project_heading(title, project_code, amount, researchers):
     """Reject department summary rows or grant sub-category headings that have no project metadata."""
     text = clean(title)
     if not text:
         return True
     compact = re.sub(r"\s+", " ", text).strip()
+    if PER_PROJECT_BUDGET_RE.match(compact):
+        return True
     res_text = clean(researchers) or ""
     res_is_summary = (
         not res_text
@@ -1369,6 +1412,10 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False, original_name
                 if dataset_type == "researcher":
                     cursor.execute("UPDATE researchers SET is_current_staff = FALSE;")
 
+                sheet_default_budgets = (
+                    extract_sheet_default_budgets(rows) if dataset_type.endswith("grant") else {}
+                )
+
                 for sheet, source_row, values, _ in rows:
                     raw = {str(key): json_value(value) for key, value in values.items()}
                     row_hash = fingerprint([json.dumps(raw, ensure_ascii=False, sort_keys=True)])
@@ -1443,6 +1490,8 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False, original_name
                         grant_researchers = find_grant_researchers(values)
                         if is_non_project_heading(project_title, project_code, amount, grant_researchers):
                             continue
+                        if amount is None:
+                            amount = sheet_default_budgets.get(sheet)
                         start_date = parse_thai_date(find_column(values, "เริ่มสัญญา"))
                         end_date = parse_thai_date(find_column(values, "สิ่นสุดสัญญา", "สิ้นสุดสัญญา"))
                         status = find_grant_status(values)
@@ -1521,6 +1570,15 @@ def import_workbooks(root, dry_run=False, paths=None, reset=False, original_name
                                 )
                         else:
                             totals["skipped_projects"] += 1
+                            if amount is not None:
+                                cursor.execute(
+                                    """
+                                    UPDATE research_projects
+                                    SET budget = %s
+                                    WHERE fingerprint = %s AND budget IS NULL
+                                    """,
+                                    (amount, project_hash),
+                                )
 
                     elif dataset_type == "research_unit":
                         unit_name = find_column(values, "หน่วยวิจัย", "ชื่อหน่วย", "ชื่อกลุ่ม")

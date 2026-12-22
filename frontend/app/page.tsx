@@ -249,7 +249,7 @@ export default function HomePage() {
     try {
       const [dashRes, pubRes, extRes] = await Promise.all([
         fetch(apiUrl("/api/dashboard/analytics")),
-        fetch(apiUrl("/api/publications")),
+        fetch(apiUrl("/api/publications?limit=5")),
         fetch(apiUrl("/api/projects?status_group=EXTENDED&limit=4")),
       ]);
       if (dashRes.ok) {
@@ -826,8 +826,10 @@ export default function HomePage() {
               type="button"
               onClick={() => {
                 setLoading(true);
-                fetchGeneralStats();
-                fetchKpiStats(selectedKpiYear);
+                setFeedsLoading(true);
+                void fetchGeneralStats();
+                void fetchKpiStats(selectedKpiYear);
+                void fetchHomeFeeds();
               }}
               className="shrink-0 rounded-sm border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100/60 transition"
             >
@@ -861,11 +863,14 @@ export default function HomePage() {
                   onChange={(e) => setSelectedKpiYear(e.target.value)}
                   className="bg-transparent font-semibold text-[#1F2937] focus:outline-none cursor-pointer"
                 >
-                  <option value="2569">พ.ศ. 2569</option>
-                  <option value="2568">พ.ศ. 2568</option>
-                  <option value="2567">พ.ศ. 2567</option>
-                  <option value="2566">พ.ศ. 2566</option>
-                  <option value="2565">พ.ศ. 2565</option>
+                  {(kpiData?.available_years && kpiData.available_years.length > 0
+                    ? kpiData.available_years
+                    : [2569, 2568, 2567, 2566, 2565]
+                  ).map((y) => (
+                    <option key={y} value={String(y)}>
+                      พ.ศ. {y}
+                    </option>
+                  ))}
                   <option value="ALL">ทั้งหมด (สะสม)</option>
                 </select>
               </div>
@@ -1181,13 +1186,22 @@ export default function HomePage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[
-                    { label: "หน่วยงานภาครัฐ (วช. / บพข. / สกสว.)", query: "วิจัย" },
-                    { label: "บริษัทเอกชน (Private Company)", query: "บริษัท" },
-                    { label: "ภาคอุตสาหกรรม (Industry)", query: "อุตสาหกรรม" },
+                    {
+                      label: "หน่วยงานภาครัฐ (วช. / บพข. / สกสว.)",
+                      href: "/projects?source=EXTERNAL&program=EXT_GOV",
+                    },
+                    {
+                      label: "บริษัทเอกชน (Private Company)",
+                      href: "/projects?source=EXTERNAL&program=EXT_PRIVATE",
+                    },
+                    {
+                      label: "ภาคอุตสาหกรรม (Industry)",
+                      href: `/projects?source=EXTERNAL&program=EXT_PRIVATE&q=${encodeURIComponent("อุตสาหกรรม")}`,
+                    },
                   ].map((item) => (
                     <Link
                       key={item.label}
-                      href={`/projects?source=EXTERNAL&tag=${encodeURIComponent(item.query)}`}
+                      href={item.href}
                       className="rounded-sm border border-[#E6E9F4] bg-[#FAFBFD] px-3 py-1.5 text-xs font-semibold text-[#374151] hover:border-[#5EC4B2] hover:bg-[#EFFAF8] hover:text-[#2F8B7A] transition-colors"
                     >
                       {item.label}

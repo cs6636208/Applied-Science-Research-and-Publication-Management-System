@@ -1591,6 +1591,8 @@ def export_publications():
         q = request.args.get("q", "").strip()
         quartile = request.args.get("quartile", "").strip().upper()
         publication_type = normalize_publication_type(request.args.get("publication_type")) if request.args.get("publication_type") else ""
+        database_source = request.args.get("database_source", "").strip()
+        collab = request.args.get("collab", "").strip().upper()
         department = request.args.get("department", "").strip()
         year = request.args.get("year", "").strip()
         sdg = request.args.get("sdg", "").strip().upper()
@@ -1650,10 +1652,13 @@ def export_publications():
         if q:
             query += """
                 AND (
-                    p.title_en ILIKE %s 
-                    OR p.title_th ILIKE %s 
-                    OR j.journal_name ILIKE %s 
-                    OR p.doi ILIKE %s 
+                    p.title_en ILIKE %s
+                    OR p.title_th ILIKE %s
+                    OR j.journal_name ILIKE %s
+                    OR p.doi ILIKE %s
+                    OR p.scopus_id ILIKE %s
+                    OR p.database_source ILIKE %s
+                    OR p.related_project ILIKE %s
                     OR EXISTS (
                         SELECT 1 FROM publication_authors pa2
                         JOIN researchers r2 ON pa2.researcher_id = r2.id
@@ -1663,7 +1668,7 @@ def export_publications():
                 )
             """
             search_param = f"%{q}%"
-            params.extend([search_param, search_param, search_param, search_param, search_param, search_param])
+            params.extend([search_param] * 9)
 
         if quartile and quartile != "ALL":
             query += " AND p.quartile = %s"
@@ -1675,6 +1680,22 @@ def export_publications():
             else:
                 query += " AND p.publication_type = %s"
                 params.append(publication_type)
+
+        if database_source and database_source.upper() != "ALL":
+            query += " AND p.database_source ILIKE %s"
+            params.append(f"%{database_source}%")
+
+        if collab == "EXTERNAL_COAUTHOR":
+            query += """
+                AND EXISTS (
+                    SELECT 1 FROM publication_authors pa_c
+                    JOIN researchers r_c ON pa_c.researcher_id = r_c.id
+                    WHERE pa_c.publication_id = p.id
+                    AND NOT COALESCE(r_c.is_internal, TRUE)
+                )
+            """
+        elif collab == "GRADUATION":
+            query += " AND UPPER(TRIM(COALESCE(p.is_student_graduation, ''))) = 'Y'"
 
         if department and department != "ALL":
             dept_upper = department.upper()

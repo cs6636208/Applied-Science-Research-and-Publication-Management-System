@@ -331,8 +331,8 @@ export default function RecordsPage() {
   } | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
+    const applySearch = (searchStr: string, resetUnset = false) => {
+      const params = new URLSearchParams(searchStr);
       const q = params.get("search") || params.get("q");
       const pubType = params.get("type") || params.get("publication_type");
       const quartile = params.get("quartile");
@@ -341,10 +341,27 @@ export default function RecordsPage() {
       const pubIdParam = params.get("pubId");
 
       if (q) setSearchQuery(q);
+      else if (resetUnset) setSearchQuery("");
+
       if (pubType) setSelectedPublicationType(pubType);
+      else if (resetUnset) setSelectedPublicationType("ALL");
+
       if (quartile) setSelectedQuartile(quartile.toUpperCase());
+      else if (resetUnset) setSelectedQuartile("ALL");
+
       if (db) setSelectedDatabase(db);
+      else if (resetUnset) setSelectedDatabase("ALL");
+
       if (dept) setSelectedDepartment(dept);
+      else if (resetUnset) setSelectedDepartment("ALL");
+
+      if (resetUnset) {
+        setSelectedCollab("ALL");
+        setSelectedYear("ALL");
+        setSelectedSdg("ALL");
+        setCurrentPage(1);
+      }
+
       if (pubIdParam && /^\d+$/.test(pubIdParam)) {
         setModalDetailLoading(true);
         fetch(apiUrl(`/api/publications/${pubIdParam}`))
@@ -355,9 +372,25 @@ export default function RecordsPage() {
           .catch(() => {})
           .finally(() => setModalDetailLoading(false));
       }
+    };
+
+    const timer = setTimeout(() => {
+      applySearch(window.location.search, false);
       setInitialized(true);
     }, 0);
-    return () => clearTimeout(timer);
+
+    const handleUrlSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ pathname?: string; search?: string }>).detail;
+      if (detail?.pathname === "/records") {
+        applySearch(detail.search || "", true);
+      }
+    };
+    window.addEventListener("kmutnb:url-sync", handleUrlSync);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("kmutnb:url-sync", handleUrlSync);
+    };
   }, []);
 
   const fetchPublications = async (silent = false) => {
@@ -569,6 +602,8 @@ export default function RecordsPage() {
     if (selectedQuartile !== "ALL") params.append("quartile", selectedQuartile);
     if (selectedPublicationType !== "ALL")
       params.append("publication_type", selectedPublicationType);
+    if (selectedDatabase !== "ALL") params.append("database_source", selectedDatabase);
+    if (selectedCollab !== "ALL") params.append("collab", selectedCollab);
     if (selectedDepartment !== "ALL") params.append("department", selectedDepartment);
     if (selectedYear !== "ALL") params.append("year", selectedYear);
     if (selectedSdg !== "ALL") params.append("sdg", selectedSdg);

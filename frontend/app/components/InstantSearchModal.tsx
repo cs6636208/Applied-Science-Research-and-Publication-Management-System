@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRight,
   BookOpen,
@@ -101,6 +101,7 @@ export default function InstantSearchModal({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [query, setQuery] = useState("");
@@ -194,10 +195,26 @@ export default function InstantSearchModal({
     }
   };
 
+  const navigateToHref = (href: string) => {
+    onClose();
+    router.push(href);
+    try {
+      const target = new URL(href, window.location.origin);
+      if (target.pathname === pathname) {
+        window.dispatchEvent(
+          new CustomEvent("kmutnb:url-sync", {
+            detail: { pathname: target.pathname, search: target.search },
+          })
+        );
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  };
+
   const navigateToResult = (doc: InstantSearchDoc) => {
     if (query.trim()) saveRecent(query);
-    onClose();
-    router.push(doc.href);
+    navigateToHref(doc.href);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -218,8 +235,7 @@ export default function InstantSearchModal({
         navigateToResult(results[safeActiveIndex]);
       } else if (query.trim()) {
         saveRecent(query);
-        onClose();
-        router.push(`/records?q=${encodeURIComponent(query.trim())}`);
+        navigateToHref(`/records?q=${encodeURIComponent(query.trim())}`);
       }
     }
   };
