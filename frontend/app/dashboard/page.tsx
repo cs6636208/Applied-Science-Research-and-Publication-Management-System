@@ -253,7 +253,7 @@ function getQuartileChipClass(q: string) {
     case "Q1":
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "Q2":
-      return "bg-orange-50 text-[#C2410C] border-orange-200";
+      return "bg-[#F1F3FE] text-[#5668CD] border-[#D5DCFB]";
     case "Q3":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "Q4":
@@ -434,8 +434,8 @@ export default function DashboardPage() {
 
   const quartileColors: Record<string, string> = {
     Q1: "#15803D",
-    Q2: "#EA580C",
-    Q3: "#D97706",
+    Q2: "#7F91EE",
+    Q3: "#E5B567",
     Q4: "#DC2626",
     Unranked: "#9CA3AF",
   };
@@ -451,7 +451,7 @@ export default function DashboardPage() {
     ขอขยายเวลา: "#991B1B",
     เลยกำหนดปิดทุน: "#DC2626",
     "ยังไม่ปิดทุน / ขอขยายเวลา": "#DC2626",
-    อยู่ระหว่างดำเนินโครงการ: "#D97706",
+    อยู่ระหว่างดำเนินโครงการ: "#5EC4B2",
     ไม่ระบุสถานะในเอกสาร: "#9CA3AF",
   };
 
@@ -463,11 +463,11 @@ export default function DashboardPage() {
 
   const paperSubtypeSegments: DonutSegment[] = paperScopus
     ? [
-        { label: "Article (วารสาร)", value: paperScopus.article_count, color: "#EA580C" },
+        { label: "Article (วารสาร)", value: paperScopus.article_count, color: "#7F91EE" },
         {
           label: "Conference Paper (ประชุมวิชาการ)",
           value: paperScopus.conference_paper_count,
-          color: "#D97706",
+          color: "#49AD9B",
         },
         {
           label: "Book Chapter (บทในหนังสือ)",
@@ -506,7 +506,7 @@ export default function DashboardPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-1">
               <nav className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
-                <Link href="/" className="hover:text-[#C2410C]">
+                <Link href="/" className="hover:text-[#5668CD]">
                   หน้าแรก
                 </Link>
                 <span>/</span>
@@ -524,7 +524,7 @@ export default function DashboardPage() {
             {/* Global Filter Controls */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs">
-                <Filter className="h-3.5 w-3.5 text-[#C2410C]" />
+                <Filter className="h-3.5 w-3.5 text-[#5668CD]" />
                 <select
                   aria-label="กรองตามปีงบประมาณ"
                   value={filterYear}
@@ -541,7 +541,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs">
-                <Building2 className="h-3.5 w-3.5 text-[#D97706]" />
+                <Building2 className="h-3.5 w-3.5 text-[#49AD9B]" />
                 <select
                   aria-label="กรองตามหน่วยงาน / ภาควิชา"
                   value={filterDepartment}
@@ -564,7 +564,7 @@ export default function DashboardPage() {
                     setFilterYear("ALL");
                     setFilterDepartment("ALL");
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-[#C2410C] hover:bg-orange-100 transition"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5DCFB] bg-[#F1F3FE] px-2.5 py-1.5 text-xs font-semibold text-[#5668CD] hover:bg-[#E6EAFE] transition"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>ล้างตัวกรอง</span>
@@ -589,22 +589,22 @@ export default function DashboardPage() {
 
           {/* Active Scope Banner when filtered */}
           {hasActiveFilter && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-200/80 bg-orange-50/70 px-3.5 py-2 text-xs text-orange-950">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D5DCFB] bg-[#F1F3FE]/80 px-3.5 py-2 text-xs text-[#283585]">
               <div className="flex flex-wrap items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-[#C2410C]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#5668CD]" />
                 <span>กำลังแสดงสถิติเฉพาะ:</span>
                 {filterYear !== "ALL" && (
-                  <span className="rounded bg-white px-2 py-0.5 font-bold text-[#C2410C] border border-orange-200">
+                  <span className="rounded bg-white px-2 py-0.5 font-bold text-[#5668CD] border border-[#D5DCFB]">
                     ปีงบประมาณ พ.ศ. {filterYear}
                   </span>
                 )}
                 {filterDepartment !== "ALL" && (
-                  <span className="rounded bg-white px-2 py-0.5 font-bold text-gray-900 border border-orange-200">
+                  <span className="rounded bg-white px-2 py-0.5 font-bold text-gray-900 border border-[#D5DCFB]">
                     {filterDepartment}
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-orange-800">
+              <span className="text-[11px] text-[#3D4EB3]">
                 คลิกแท่งกราฟปีหรือแถวภาควิชาซ้ำเพื่อสลับ/ยกเลิกตัวกรองได้ทันที
               </span>
             </div>
@@ -629,7 +629,7 @@ export default function DashboardPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                     isActive
-                      ? "bg-[#C2410C] text-white shadow-sm"
+                      ? "bg-[#5668CD] text-white shadow-sm"
                       : "bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-gray-900 border border-gray-200/80"
                   }`}
                 >
@@ -664,11 +664,11 @@ export default function DashboardPage() {
         {/* ================================================================= */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {/* KPI 1: Total Publications */}
-          <div className="surface-card-hover rounded-xl border-t-[3px] border-t-[#EA580C] p-4 flex flex-col justify-between">
+          <div className="surface-card-hover rounded-xl border-t-[3px] border-t-[#7F91EE] p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
               <span>ผลงานตีพิมพ์รวม</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-orange-50 border border-orange-100">
-                <BookOpen className="h-3.5 w-3.5 text-[#EA580C]" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F1F3FE] border border-[#E6E9F4]">
+                <BookOpen className="h-3.5 w-3.5 text-[#7F91EE]" />
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
@@ -747,11 +747,11 @@ export default function DashboardPage() {
           </div>
 
           {/* KPI 4: Research Projects */}
-          <div className="surface-card-hover rounded-xl border-t-[3px] border-t-[#D97706] p-4 flex flex-col justify-between">
+          <div className="surface-card-hover rounded-xl border-t-[3px] border-t-[#5EC4B2] p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
               <span>โครงการทุนวิจัย</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 border border-amber-100">
-                <FolderKanban className="h-3.5 w-3.5 text-[#D97706]" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFFAF8] border border-[#BDE9E1]">
+                <FolderKanban className="h-3.5 w-3.5 text-[#49AD9B]" />
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
@@ -794,7 +794,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
               <span>อัตราปิดทุน / บุคลากร</span>
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-50 border border-red-100">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#C2410C]" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#5668CD]" />
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
@@ -823,7 +823,7 @@ export default function DashboardPage() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="section-accent-bar">
                     <h2 className="font-heading text-base font-bold text-gray-900 flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-[#EA580C]" />
+                      <TrendingUp className="h-4 w-4 text-[#7F91EE]" />
                       <span>แนวโน้มผลงานตีพิมพ์รายปี & เส้นคุณภาพระดับ Q1</span>
                     </h2>
                     <p className="text-xs text-gray-500 mt-0.5">
@@ -832,7 +832,7 @@ export default function DashboardPage() {
                   </div>
                   <Link
                     href="/records"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#5668CD] hover:underline"
                   >
                     <span>ดูทั้งหมด</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -884,7 +884,7 @@ export default function DashboardPage() {
                     valueLabel={ov?.avg_percentile ? `P${ov.avg_percentile}` : "—"}
                     label="ค่าเฉลี่ย Percentile"
                     sublabel="คุณภาพเฉลี่ยในฐาน Scopus"
-                    color="#EA580C"
+                    color="#7F91EE"
                   />
                 </div>
               </section>
@@ -896,7 +896,7 @@ export default function DashboardPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="section-accent-bar">
                     <h2 className="font-heading text-base font-bold text-gray-900 flex items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-[#D97706]" />
+                      <BarChart3 className="h-4 w-4 text-[#49AD9B]" />
                       <span>สถิติโครงการทุนวิจัยและงบประมาณรายปีงบประมาณ</span>
                     </h2>
                     <p className="text-xs text-gray-500 mt-0.5">
@@ -946,7 +946,7 @@ export default function DashboardPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="section-accent-bar">
                     <h2 className="font-heading text-base font-bold text-gray-900 flex items-center gap-2">
-                      <FolderKanban className="h-4 w-4 text-[#C2410C]" />
+                      <FolderKanban className="h-4 w-4 text-[#5668CD]" />
                       <span>สถานะสัญญาโครงการและความเสี่ยง</span>
                     </h2>
                     <p className="text-xs text-gray-500 mt-0.5">
@@ -955,7 +955,7 @@ export default function DashboardPage() {
                   </div>
                   <Link
                     href="/projects"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#5668CD] hover:underline shrink-0"
                   >
                     <span>ติดตามทุน</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -1000,7 +1000,7 @@ export default function DashboardPage() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div className="section-accent-bar">
                   <h2 className="font-heading text-base font-bold text-gray-900 flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-[#C2410C]" />
+                    <Building2 className="h-4 w-4 text-[#5668CD]" />
                     <span>ตารางวิเคราะห์สถิติเปรียบเทียบรายหน่วยงาน / ภาควิชา (8 หน่วยงานทางการ)</span>
                   </h2>
                   <p className="text-xs text-gray-500 mt-0.5">
@@ -1014,7 +1014,7 @@ export default function DashboardPage() {
                   <select
                     value={deptSortKey}
                     onChange={(e) => setDeptSortKey(e.target.value as DeptSortKey)}
-                    className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-800 focus:border-[#C2410C] focus:outline-none"
+                    className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-800 focus:border-[#5668CD] focus:outline-none"
                   >
                     <option value="publication_count">ผลงานตีพิมพ์รวม</option>
                     <option value="q1_count">จำนวนบทความ Q1</option>
@@ -1064,7 +1064,7 @@ export default function DashboardPage() {
                             onClick={() => handleToggleDepartmentFromMatrix(row.department)}
                             className={`cursor-pointer transition ${
                               isSelected
-                                ? "bg-orange-50/90 hover:bg-orange-100/70"
+                                ? "bg-[#F1F3FE]/95 hover:bg-[#E6EAFE]/75"
                                 : "hover:bg-gray-50/90"
                             }`}
                           >
@@ -1073,8 +1073,8 @@ export default function DashboardPage() {
                                 <span
                                   className={`inline-flex h-6 min-w-[38px] items-center justify-center rounded-md px-1.5 text-[10px] font-bold ${
                                     isSelected
-                                      ? "bg-[#C2410C] text-white"
-                                      : "bg-orange-50 text-[#C2410C] border border-orange-200/80"
+                                      ? "bg-[#5668CD] text-white"
+                                      : "bg-[#F1F3FE] text-[#5668CD] border border-[#D5DCFB]"
                                   }`}
                                 >
                                   {row.code}
@@ -1094,7 +1094,7 @@ export default function DashboardPage() {
                               <div className="mt-1 ml-auto h-1.5 w-24 rounded-full bg-gray-100 overflow-hidden">
                                 <div
                                   style={{ width: `${pubBarW}%` }}
-                                  className="h-full rounded-full bg-[#EA580C]"
+                                  className="h-full rounded-full bg-[#7F91EE]"
                                 />
                               </div>
                             </td>
@@ -1145,14 +1145,14 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="font-heading text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                      <Users className="h-4 w-4 text-[#C2410C]" />
+                      <Users className="h-4 w-4 text-[#5668CD]" />
                       <span>อันดับนักวิจัยผลงานตีพิมพ์สูงสุด</span>
                     </h2>
                     <p className="text-[11px] text-gray-500">บุคลากรภายในคณะวิทยาศาสตร์ประยุกต์</p>
                   </div>
                   <Link
                     href="/researchers"
-                    className="text-[11px] font-semibold text-[#C2410C] hover:underline"
+                    className="text-[11px] font-semibold text-[#5668CD] hover:underline"
                   >
                     ทั้งหมด →
                   </Link>
@@ -1163,13 +1163,13 @@ export default function DashboardPage() {
                     <Link
                       key={r.id}
                       href={`/researchers?q=${encodeURIComponent(r.name)}`}
-                      className="flex items-center justify-between gap-2 py-2.5 hover:bg-orange-50/40 -mx-2 px-2 rounded-lg transition"
+                      className="flex items-center justify-between gap-2 py-2.5 hover:bg-[#F1F3FE]/50 -mx-2 px-2 rounded-lg transition"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${
                             idx < 3
-                              ? "bg-[#C2410C] text-white"
+                              ? "bg-[#5668CD] text-white"
                               : "bg-gray-100 text-gray-600"
                           }`}
                         >
@@ -1205,7 +1205,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="font-heading text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                      <BookOpen className="h-4 w-4 text-[#D97706]" />
+                      <BookOpen className="h-4 w-4 text-[#49AD9B]" />
                       <span>วารสารที่ตีพิมพ์มากที่สุด (Top Journals)</span>
                     </h2>
                     <p className="text-[11px] text-gray-500">
@@ -1219,7 +1219,7 @@ export default function DashboardPage() {
                     <Link
                       key={j.id}
                       href={`/records?q=${encodeURIComponent(j.journal_name)}`}
-                      className="flex items-center justify-between gap-2 py-2.5 hover:bg-amber-50/40 -mx-2 px-2 rounded-lg transition"
+                      className="flex items-center justify-between gap-2 py-2.5 hover:bg-[#EFFAF8]/60 -mx-2 px-2 rounded-lg transition"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900 tabular-nums">
@@ -1292,7 +1292,7 @@ export default function DashboardPage() {
                         <div className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
                           <div
                             style={{ width: `${widthPct}%` }}
-                            className="h-full rounded-full bg-gradient-to-r from-[#15803D] to-[#22C55E]"
+                            className="h-full rounded-full bg-linear-to-r from-[#15803D] to-[#22C55E]"
                           />
                         </div>
                       </div>
@@ -1326,7 +1326,7 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/projects"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#5668CD] hover:underline"
               >
                 <span>เปิดทะเบียนโครงการทุนวิจัย</span>
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1352,10 +1352,10 @@ export default function DashboardPage() {
                       <Link
                         key={prog.key}
                         href={`/projects?program=${prog.key}`}
-                        className="group block rounded-xl border border-gray-100 bg-gray-50/70 p-3.5 hover:border-orange-300 hover:bg-orange-50/30 transition"
+                        className="group block rounded-xl border border-gray-100 bg-gray-50/70 p-3.5 hover:border-[#AEB9F2] hover:bg-[#F1F3FE]/40 transition"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-gray-900 group-hover:text-[#C2410C]">
+                          <span className="font-semibold text-gray-900 group-hover:text-[#5668CD]">
                             {prog.label}
                           </span>
                           <div className="flex items-center gap-3 tabular-nums">
@@ -1371,7 +1371,7 @@ export default function DashboardPage() {
                           <div
                             style={{ width: `${widthPct}%` }}
                             className={`h-full rounded-full ${
-                              prog.key === "SCI_APPLIED" ? "bg-[#C2410C]" : "bg-[#D97706]"
+                              prog.key === "SCI_APPLIED" ? "bg-[#5668CD]" : "bg-[#D97706]"
                             }`}
                           />
                         </div>
@@ -1427,14 +1427,14 @@ export default function DashboardPage() {
                 </div>
 
                 {sciTracking && (
-                  <div className="rounded-xl border border-orange-200 bg-gradient-to-br from-orange-50/60 via-white to-red-50/30 p-4 space-y-3">
+                  <div className="rounded-xl border border-[#D5DCFB] bg-linear-to-br from-[#F1F3FE]/70 via-white to-red-50/30 p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-heading text-sm font-bold text-gray-900">
                         ระบบติดตามทุนวิจัยคณะวิทยาศาสตร์ประยุกต์
                       </h3>
                       <Link
                         href="/projects?program=SCI_APPLIED"
-                        className="text-[11px] font-semibold text-[#C2410C] hover:underline"
+                        className="text-[11px] font-semibold text-[#5668CD] hover:underline"
                       >
                         ติดตามทั้งหมด →
                       </Link>
@@ -1510,7 +1510,7 @@ export default function DashboardPage() {
           <section className="surface-card rounded-2xl p-6 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-4">
               <div>
-                <span className="inline-flex items-center gap-1 rounded bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-semibold text-[#C2410C]">
+                <span className="inline-flex items-center gap-1 rounded bg-[#F1F3FE] border border-[#D5DCFB] px-2 py-0.5 text-[11px] font-semibold text-[#5668CD]">
                   <BookOpen className="h-3 w-3" />
                   <span>หมวดที่ 2 • Paper_Scopus (2 ประเภทหลัก)</span>
                 </span>
@@ -1520,7 +1520,7 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/records"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#5668CD] hover:underline"
               >
                 <span>เปิดทะเบียนผลงานตีพิมพ์</span>
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1531,18 +1531,18 @@ export default function DashboardPage() {
               <div className="lg:col-span-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Link
                   href="/records?type=Journal%20Article"
-                  className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-4 space-y-3 hover:border-[#C2410C] transition"
+                  className="rounded-xl border border-[#D5DCFB] bg-[#F1F3FE]/50 p-4 space-y-3 hover:border-[#5668CD] transition"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#C2410C]">
+                    <span className="text-xs font-bold text-[#5668CD]">
                       2.1 บทความวารสาร (Publication)
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#C2410C]" />
+                    <ChevronRight className="h-4 w-4 text-[#5668CD]" />
                   </div>
                   <div className="font-heading text-3xl font-bold text-gray-900 tabular-nums">
                     {(paperScopus?.journal_total ?? ov?.journal_count ?? 0).toLocaleString()}
                   </div>
-                  <div className="space-y-1 border-t border-orange-200/60 pt-2 text-xs text-gray-700">
+                  <div className="space-y-1 border-t border-[#E0E5FA] pt-2 text-xs text-gray-700">
                     <div className="flex justify-between">
                       <span>• Article</span>
                       <strong className="tabular-nums">
@@ -1637,7 +1637,7 @@ export default function DashboardPage() {
                 <select
                   value={kpiYear}
                   onChange={(e) => setKpiYear(e.target.value)}
-                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 focus:border-[#C2410C] focus:outline-none"
+                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 focus:border-[#5668CD] focus:outline-none"
                 >
                   {(kpiStats?.available_years ?? [2569, 2568, 2567, 2566, 2565]).map((y) => (
                     <option key={y} value={String(y)}>
@@ -1676,13 +1676,13 @@ export default function DashboardPage() {
                 onClick={() => setActivePlanTab("scopus")}
                 className={`text-left rounded-xl border p-4 space-y-2.5 transition ${
                   activePlanTab === "scopus"
-                    ? "border-[#C2410C] bg-orange-50/50 ring-1 ring-[#C2410C]/30"
-                    : "border-gray-200 bg-white hover:border-orange-200"
+                    ? "border-[#5668CD] bg-[#F1F3FE]/60 ring-1 ring-[#5668CD]/30"
+                    : "border-gray-200 bg-white hover:border-[#D5DCFB]"
                 }`}
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-gray-900">3.1 ตีพิมพ์ในฐานข้อมูล Scopus</span>
-                  <FileSpreadsheet className="h-4 w-4 text-[#EA580C]" />
+                  <FileSpreadsheet className="h-4 w-4 text-[#7F91EE]" />
                 </div>
                 <div className="flex items-baseline justify-between">
                   <div>
@@ -1697,7 +1697,7 @@ export default function DashboardPage() {
                     className={`rounded px-2 py-0.5 text-xs font-bold tabular-nums ${
                       (kpiStats?.scopus.percent ?? 0) >= 100
                         ? "bg-emerald-100 text-emerald-800"
-                        : "bg-orange-100 text-[#C2410C]"
+                        : "bg-[#E6EAFE] text-[#5668CD]"
                     }`}
                   >
                     {kpiStats?.scopus.percent ?? 0}%
@@ -1706,7 +1706,7 @@ export default function DashboardPage() {
                 <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
                   <div
                     style={{ width: `${Math.min(100, kpiStats?.scopus.percent ?? 0)}%` }}
-                    className="h-full rounded-full bg-[#EA580C]"
+                    className="h-full rounded-full bg-[#7F91EE]"
                   />
                 </div>
                 <div className="text-[11px] text-gray-500">
@@ -1769,7 +1769,7 @@ export default function DashboardPage() {
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-gray-900">3.3 ความร่วมมือภาคอุตสาหกรรม</span>
-                  <Factory className="h-4 w-4 text-[#D97706]" />
+                  <Factory className="h-4 w-4 text-[#49AD9B]" />
                 </div>
                 <div className="flex items-baseline justify-between">
                   <div>
@@ -1825,7 +1825,7 @@ export default function DashboardPage() {
                     value={planSearch}
                     onChange={(e) => setPlanSearch(e.target.value)}
                     placeholder="ค้นหาชื่อบทความ เจ้าของบทความ วารสาร..."
-                    className="w-full rounded-md border border-gray-300 bg-white py-1.5 pl-8 pr-3 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                    className="w-full rounded-md border border-gray-300 bg-white py-1.5 pl-8 pr-3 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1888,7 +1888,7 @@ export default function DashboardPage() {
                               <td className="px-3 py-2.5 text-gray-800 max-w-xs">
                                 <Link
                                   href={`/records?pubId=${row.id}`}
-                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#C2410C] hover:underline"
+                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#5668CD] hover:underline"
                                 >
                                   {row.title || "-"}
                                 </Link>
@@ -1916,7 +1916,7 @@ export default function DashboardPage() {
                               <td className="px-3 py-2.5 max-w-xs">
                                 <Link
                                   href={`/records?pubId=${row.id}`}
-                                  className="font-medium text-gray-900 line-clamp-2 hover:text-[#C2410C] hover:underline"
+                                  className="font-medium text-gray-900 line-clamp-2 hover:text-[#5668CD] hover:underline"
                                 >
                                   {row.title || "-"}
                                 </Link>
@@ -1947,7 +1947,7 @@ export default function DashboardPage() {
                               <td className="px-3 py-2.5 text-gray-800 max-w-sm">
                                 <Link
                                   href={`/projects?projectId=${row.id}`}
-                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#C2410C] hover:underline"
+                                  className="line-clamp-2 font-medium text-gray-900 hover:text-[#5668CD] hover:underline"
                                 >
                                   {row.title || "-"}
                                 </Link>

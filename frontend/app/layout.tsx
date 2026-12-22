@@ -26,7 +26,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen flex flex-col bg-[#F2F4F7] text-[#111827] font-sans selection:bg-orange-100 selection:text-orange-900">
+      <body className="min-h-screen flex flex-col bg-[#F5F6FB] text-[#374151] font-sans selection:bg-[#E7EBFC] selection:text-[#3D4EB3]">
         <RealtimeProvider>
           <Navbar />
           <div className="flex-1 flex flex-col">{children}</div>

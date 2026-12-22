@@ -268,7 +268,7 @@ function getQuartileBadge(q?: string | null) {
     case "Q1":
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "Q2":
-      return "bg-orange-50 text-[#C2410C] border-orange-200";
+      return "bg-[#F1F3FE] text-[#5668CD] border-[#D5DCFB]";
     case "Q3":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "Q4":
@@ -842,7 +842,7 @@ export default function ResearchersPage() {
             setActiveResearcherId(res.id);
           }
         }}
-        className="surface-card-hover group flex flex-col justify-between rounded-xl p-5 text-left hover:border-orange-300 cursor-pointer"
+        className="surface-card-hover group flex flex-col justify-between rounded-xl p-5 text-left hover:border-[#AEB9F2] cursor-pointer"
       >
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -850,7 +850,7 @@ export default function ResearchersPage() {
               <div
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
                   res.is_internal
-                    ? "bg-orange-50 border-orange-200 text-[#C2410C]"
+                    ? "bg-[#F1F3FE] border-[#D5DCFB] text-[#5668CD]"
                     : "bg-sky-50 border-sky-200 text-sky-700"
                 }`}
               >
@@ -861,7 +861,7 @@ export default function ResearchersPage() {
                   res.is_current_staff
                     ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                     : res.is_internal
-                      ? "border-orange-200/80 bg-orange-50/70 text-[#C2410C]"
+                      ? "border-[#D5DCFB] bg-[#F1F3FE]/80 text-[#5668CD]"
                       : "border-sky-200/80 bg-sky-50/70 text-sky-800"
                 }`}
               >
@@ -886,7 +886,7 @@ export default function ResearchersPage() {
 
             <div className="flex flex-col items-end gap-1 shrink-0">
               <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700 tabular-nums">
-                <BookOpen className="h-3 w-3 text-[#C2410C]" />
+                <BookOpen className="h-3 w-3 text-[#5668CD]" />
                 {res.publication_count} บทความ
               </span>
               {(res.project_count ?? 0) > 0 && (
@@ -899,7 +899,7 @@ export default function ResearchersPage() {
           </div>
 
           <div>
-            <h3 className="font-heading text-sm font-bold text-gray-900 group-hover:text-[#C2410C] line-clamp-1">
+            <h3 className="font-heading text-sm font-bold text-gray-900 group-hover:text-[#5668CD] line-clamp-1">
               {primaryName}
             </h3>
             {showSecondaryEn && (
@@ -926,7 +926,7 @@ export default function ResearchersPage() {
         </div>
 
         <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-medium text-gray-500">
-          <span className="inline-flex items-center gap-1 group-hover:text-[#C2410C]">
+          <span className="inline-flex items-center gap-1 group-hover:text-[#5668CD]">
             <span>ดูประวัติผลงานวิจัย</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </span>
@@ -934,7 +934,7 @@ export default function ResearchersPage() {
             type="button"
             onClick={(e) => handleOpenEditFromCard(e, res)}
             title="แก้ไขข้อมูลนักวิจัย"
-            className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-[11px] font-medium text-gray-500 hover:border-orange-200 hover:bg-orange-50 hover:text-[#C2410C] transition"
+            className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-[11px] font-medium text-gray-500 hover:border-[#D5DCFB] hover:bg-[#F1F3FE] hover:text-[#5668CD] transition"
           >
             <Pencil className="h-3 w-3" />
             <span>แก้ไข</span>
@@ -951,7 +951,7 @@ export default function ResearchersPage() {
         <div className="page-header-institutional rounded-2xl p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
-              <Link href="/" className="hover:text-[#C2410C]">
+              <Link href="/" className="hover:text-[#5668CD]">
                 หน้าแรก
               </Link>
               <span>/</span>
@@ -975,7 +975,7 @@ export default function ResearchersPage() {
                 setCreateError(null);
                 setShowCreateModal(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#9A3412] transition"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#3D4EB3] transition"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>เพิ่มคณาจารย์ / นักวิจัย</span>
@@ -984,7 +984,7 @@ export default function ResearchersPage() {
               href="/records"
               className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition"
             >
-              <BookOpen className="h-3.5 w-3.5 text-[#C2410C]" />
+              <BookOpen className="h-3.5 w-3.5 text-[#5668CD]" />
               <span>ดูผลงานตีพิมพ์ทั้งหมด</span>
             </Link>
           </div>
@@ -1038,7 +1038,7 @@ export default function ResearchersPage() {
                 onClick={() => setAffiliationTab("INTERNAL")}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                   affiliationTab === "INTERNAL"
-                    ? "bg-[#C2410C] text-white shadow-2xs"
+                    ? "bg-[#5668CD] text-white shadow-2xs"
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
@@ -1048,7 +1048,7 @@ export default function ResearchersPage() {
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                     affiliationTab === "INTERNAL"
                       ? "bg-white/20 text-white"
-                      : "bg-orange-100 text-[#C2410C]"
+                      : "bg-[#E6EAFE] text-[#5668CD]"
                   }`}
                 >
                   {tabCounts.internal.toLocaleString()}
@@ -1089,7 +1089,7 @@ export default function ResearchersPage() {
                   setAffiliationTab("ALL");
                   setSelectedDepartment("ALL");
                 }}
-                className="text-xs font-medium text-[#C2410C] hover:underline"
+                className="text-xs font-medium text-[#5668CD] hover:underline"
               >
                 ล้างตัวกรองทั้งหมด
               </button>
@@ -1105,7 +1105,7 @@ export default function ResearchersPage() {
                 placeholder="ค้นหาตามชื่อ-นามสกุล (ไทย/อังกฤษ) คำนำหน้า ตำแหน่งทางวิชาการ หรือภาควิชา..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-[#C2410C] focus:outline-none"
+                className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-[#5668CD] focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -1122,7 +1122,7 @@ export default function ResearchersPage() {
               <select
                 value={selectedDepartment}
                 onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="sm:w-72 rounded-md border border-gray-300 bg-white px-3 py-2.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="sm:w-72 rounded-md border border-gray-300 bg-white px-3 py-2.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">ภาควิชา / หน่วยงาน: ทั้งหมด</option>
                 {availableDepartments.map((dept) => (
@@ -1147,7 +1147,7 @@ export default function ResearchersPage() {
               ท่าน
             </span>
             <span className="text-gray-300">•</span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200/80 px-2.5 py-0.5 text-[11px] font-medium text-[#C2410C] tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F3FE] border border-[#D5DCFB] px-2.5 py-0.5 text-[11px] font-medium text-[#5668CD] tabular-nums">
               รายชื่อภาษาไทย {thaiResearchers.length.toLocaleString()} ท่าน
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
@@ -1179,15 +1179,15 @@ export default function ResearchersPage() {
             {/* SECTION 1: THAI NAMES (TOP) */}
             {thaiResearchers.length > 0 && (
               <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200/80 pb-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DCFB] pb-2.5">
                   <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-6 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-bold text-white">
+                    <span className="inline-flex h-6 items-center rounded-md bg-[#5668CD] px-2 text-[11px] font-bold text-white">
                       TH
                     </span>
                     <h2 className="font-heading text-base font-bold text-gray-900">
                       รายชื่อภาษาไทย
                     </h2>
-                    <span className="rounded-full bg-orange-50 border border-orange-200 px-2.5 py-0.5 text-xs font-semibold text-[#C2410C] tabular-nums">
+                    <span className="rounded-full bg-[#F1F3FE] border border-[#D5DCFB] px-2.5 py-0.5 text-xs font-semibold text-[#5668CD] tabular-nums">
                       {thaiResearchers.length.toLocaleString()} ท่าน
                     </span>
                   </div>
@@ -1217,7 +1217,7 @@ export default function ResearchersPage() {
                     <button
                       type="button"
                       onClick={() => setThaiLimit(thaiResearchers.length)}
-                      className="rounded-md px-3 py-2 text-xs font-medium text-[#C2410C] hover:bg-orange-50 transition"
+                      className="rounded-md px-3 py-2 text-xs font-medium text-[#5668CD] hover:bg-[#F1F3FE] transition"
                     >
                       แสดงทั้งหมด ({thaiResearchers.length.toLocaleString()})
                     </button>
@@ -1296,7 +1296,7 @@ export default function ResearchersPage() {
                     className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${
                       detailData?.is_internal === false
                         ? "bg-sky-50 border-sky-200 text-sky-700"
-                        : "bg-orange-50 border-orange-200 text-[#C2410C]"
+                        : "bg-[#F1F3FE] border-[#D5DCFB] text-[#5668CD]"
                     }`}
                   >
                     {detailData
@@ -1318,7 +1318,7 @@ export default function ResearchersPage() {
                             detailData.is_current_staff
                               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                               : detailData.is_internal
-                                ? "border-orange-200 bg-orange-50 text-[#C2410C]"
+                                ? "border-[#D5DCFB] bg-[#F1F3FE] text-[#5668CD]"
                                 : "border-sky-200 bg-sky-50 text-sky-800"
                           }`}
                         >
@@ -1374,8 +1374,8 @@ export default function ResearchersPage() {
                         onClick={handleToggleEditBox}
                         className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
                           showEditBox
-                            ? "border-[#C2410C] bg-[#C2410C] text-white"
-                            : "border-orange-200 bg-orange-50/70 text-[#C2410C] hover:bg-orange-100/70"
+                            ? "border-[#5668CD] bg-[#5668CD] text-white"
+                            : "border-[#D5DCFB] bg-[#F1F3FE]/80 text-[#5668CD] hover:bg-[#E6EAFE]/75"
                         }`}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -1389,7 +1389,7 @@ export default function ResearchersPage() {
                         }}
                         className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
                           showMergeBox
-                            ? "border-[#C2410C] bg-orange-50 text-[#C2410C]"
+                            ? "border-[#5668CD] bg-[#F1F3FE] text-[#5668CD]"
                             : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
                         }`}
                       >
@@ -1439,11 +1439,11 @@ export default function ResearchersPage() {
               {showEditBox && detailData && (
                 <form
                   onSubmit={handleSaveEdit}
-                  className="border-b border-orange-200/80 bg-orange-50/35 px-6 py-5 space-y-4"
+                  className="border-b border-[#D5DCFB] bg-[#F1F3FE]/45 px-6 py-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                      <Pencil className="h-4 w-4 text-[#C2410C]" />
+                      <Pencil className="h-4 w-4 text-[#5668CD]" />
                       <span>แก้ไขข้อมูลคณาจารย์ / นักวิจัย</span>
                     </h3>
                     <span className="text-[11px] text-gray-500">
@@ -1481,7 +1481,7 @@ export default function ResearchersPage() {
                             value: "INTERNAL",
                             label: "อดีตบุคลากร / ภายใน มจพ.",
                             desc: "เกษียณ / ย้าย / หน่วยงานอื่นใน มจพ.",
-                            activeClass: "border-[#C2410C] bg-orange-50 text-[#9A3412]",
+                            activeClass: "border-[#5668CD] bg-[#F1F3FE] text-[#3D4EB3]",
                           },
                           {
                             value: "EXTERNAL",
@@ -1528,7 +1528,7 @@ export default function ResearchersPage() {
                           setEditForm((prev) => ({ ...prev, prefix_title: e.target.value }))
                         }
                         placeholder="เช่น ผศ.ดร., รศ.ดร., นาย"
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
 
@@ -1543,7 +1543,7 @@ export default function ResearchersPage() {
                           setEditForm((prev) => ({ ...prev, full_name_th: e.target.value }))
                         }
                         placeholder="ชื่อ-นามสกุล ไม่ต้องใส่คำนำหน้า"
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
 
@@ -1558,7 +1558,7 @@ export default function ResearchersPage() {
                           setEditForm((prev) => ({ ...prev, full_name_en: e.target.value }))
                         }
                         placeholder="เช่น Somchai Jaidee"
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1579,7 +1579,7 @@ export default function ResearchersPage() {
                                 save_old_name_as_alias: e.target.checked,
                               }))
                             }
-                            className="rounded border-amber-400 text-[#C2410C] focus:ring-[#C2410C]"
+                            className="rounded border-amber-400 text-[#5668CD] focus:ring-[#5668CD]"
                           />
                           <span>
                             เก็บชื่อเดิม &ldquo;{detailData.full_name_th}&rdquo; เป็นชื่อเดิม/นามสกุลเดิม (Alias) เพื่อจับคู่ไฟล์ Excel ในอนาคต
@@ -1615,7 +1615,7 @@ export default function ResearchersPage() {
                         onChange={(e) =>
                           setEditForm((prev) => ({ ...prev, department_id: e.target.value }))
                         }
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
                       >
                         <option value="">
                           {editForm.affiliation_status === "EXTERNAL"
@@ -1642,7 +1642,7 @@ export default function ResearchersPage() {
                           setEditForm((prev) => ({ ...prev, academic_position: e.target.value }))
                         }
                         placeholder="เช่น ผู้ช่วยศาสตราจารย์, อาจารย์"
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
 
@@ -1658,7 +1658,7 @@ export default function ResearchersPage() {
                           setEditForm((prev) => ({ ...prev, position_type: e.target.value }))
                         }
                         placeholder="เช่น สายวิชาการ, สายสนับสนุน"
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1707,7 +1707,7 @@ export default function ResearchersPage() {
                         value={newAliasName}
                         onChange={(e) => setNewAliasName(e.target.value)}
                         placeholder="เพิ่มชื่อเดิม หรือตัวสะกดอื่น..."
-                        className="flex-1 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="flex-1 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                       <select
                         value={newAliasType}
@@ -1782,7 +1782,7 @@ export default function ResearchersPage() {
                       <button
                         type="submit"
                         disabled={savingEdit}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#9A3412] disabled:opacity-50 transition"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3D4EB3] disabled:opacity-50 transition"
                       >
                         {savingEdit ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1798,11 +1798,11 @@ export default function ResearchersPage() {
 
               {/* Expandable Merge Duplicate / Former Surname Panel */}
               {showMergeBox && detailData && (
-                <div className="border-b border-orange-200/80 bg-orange-50/40 px-6 py-4 space-y-3">
+                <div className="border-b border-[#D5DCFB] bg-[#F1F3FE]/50 px-6 py-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-gray-800">
                       ค้นหารายชื่อซ้ำหรือนามสกุลเดิม เพื่อรวมเข้ามาที่{" "}
-                      <span className="text-[#C2410C]">{detailData.full_name_th}</span>
+                      <span className="text-[#5668CD]">{detailData.full_name_th}</span>
                     </div>
                     <select
                       value={mergeAliasType}
@@ -1823,7 +1823,7 @@ export default function ResearchersPage() {
                       value={mergeSearch}
                       onChange={(e) => setMergeSearch(e.target.value)}
                       placeholder="พิมพ์ชื่อหรือนามสกุลเดิมที่ต้องการยุบรวม..."
-                      className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
 
@@ -1865,7 +1865,7 @@ export default function ResearchersPage() {
                               type="button"
                               disabled={mergingId !== null}
                               onClick={() => void handleMergeIntoActive(cand)}
-                              className="shrink-0 rounded bg-[#C2410C] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#9A3412] disabled:opacity-50"
+                              className="shrink-0 rounded bg-[#5668CD] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#3D4EB3] disabled:opacity-50"
                             >
                               {mergingId === cand.id ? "กำลังรวม..." : "รวมเข้าโปรไฟล์นี้"}
                             </button>
@@ -1897,7 +1897,7 @@ export default function ResearchersPage() {
                             ? `/projects?projectId=${inspectItem.id}`
                             : `/records?pubId=${inspectItem.id}`
                         }
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#9A3412] transition"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#3D4EB3] transition"
                       >
                         <span>
                           {inspectItem.kind === "project"
@@ -1910,7 +1910,7 @@ export default function ResearchersPage() {
 
                     {inspectItem.loading ? (
                       <div className="flex h-52 items-center justify-center gap-2 text-xs text-gray-500">
-                        <Loader2 className="h-4 w-4 animate-spin text-[#C2410C]" />
+                        <Loader2 className="h-4 w-4 animate-spin text-[#5668CD]" />
                         <span>กำลังโหลดรายละเอียด...</span>
                       </div>
                     ) : inspectItem.error || !inspectItem.data ? (
@@ -1941,7 +1941,7 @@ export default function ResearchersPage() {
                                   </span>
                                 )}
                                 {proj.program_label && (
-                                  <span className="rounded border border-orange-200 bg-orange-50 px-2 py-0.5 font-medium text-[#C2410C]">
+                                  <span className="rounded border border-[#D5DCFB] bg-[#F1F3FE] px-2 py-0.5 font-medium text-[#5668CD]">
                                     {proj.program_label}
                                   </span>
                                 )}
@@ -2159,7 +2159,7 @@ export default function ResearchersPage() {
                                       key={`${a.researcher_id}-${idx}`}
                                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${
                                         a.is_internal !== false
-                                          ? "border-orange-200 bg-orange-50/70 text-[#9A3412]"
+                                          ? "border-[#D5DCFB] bg-[#F1F3FE]/80 text-[#3D4EB3]"
                                           : "border-sky-200 bg-sky-50/70 text-sky-900"
                                       }`}
                                     >
@@ -2182,7 +2182,7 @@ export default function ResearchersPage() {
                                 {pub.departments?.map((d) => (
                                   <span
                                     key={d.name}
-                                    className="rounded border border-orange-200 bg-orange-50 px-2.5 py-0.5 font-medium text-[#C2410C]"
+                                    className="rounded border border-[#D5DCFB] bg-[#F1F3FE] px-2.5 py-0.5 font-medium text-[#5668CD]"
                                   >
                                     {d.name}
                                   </span>
@@ -2208,7 +2208,7 @@ export default function ResearchersPage() {
                                   <button
                                     type="button"
                                     onClick={() => void openProjectInspect(pub.linked_project!.id)}
-                                    className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                                    className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#5668CD] hover:underline"
                                   >
                                     <span>เปิดดูรายละเอียดโครงการนี้</span>
                                     <ChevronRight className="h-3.5 w-3.5" />
@@ -2228,7 +2228,7 @@ export default function ResearchersPage() {
                                     }
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-[#C2410C] hover:bg-orange-100 transition"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#D5DCFB] bg-[#F1F3FE] px-3 py-1.5 text-xs font-semibold text-[#5668CD] hover:bg-[#E6EAFE] transition"
                                   >
                                     <span>เปิดบทความผ่าน DOI: {pub.doi}</span>
                                     <ExternalLink className="h-3.5 w-3.5" />
@@ -2278,9 +2278,9 @@ export default function ResearchersPage() {
                           {detailData.quartile_counts?.["Q1"] || 0}
                         </div>
                       </div>
-                      <div className="rounded-md border border-orange-200 bg-orange-50/60 p-3 text-center">
-                        <div className="text-xs font-semibold text-[#C2410C]">Quartile 2</div>
-                        <div className="mt-1 font-heading text-xl font-bold text-[#9A3412] tabular-nums">
+                      <div className="rounded-md border border-[#D5DCFB] bg-[#F1F3FE]/70 p-3 text-center">
+                        <div className="text-xs font-semibold text-[#5668CD]">Quartile 2</div>
+                        <div className="mt-1 font-heading text-xl font-bold text-[#3D4EB3] tabular-nums">
                           {detailData.quartile_counts?.["Q2"] || 0}
                         </div>
                       </div>
@@ -2352,7 +2352,7 @@ export default function ResearchersPage() {
                                     <ChevronRight className="h-3.5 w-3.5" />
                                   </span>
                                 </div>
-                                <h4 className="text-sm font-semibold text-gray-900 group-hover:text-[#C2410C] leading-snug transition">
+                                <h4 className="text-sm font-semibold text-gray-900 group-hover:text-[#5668CD] leading-snug transition">
                                   {proj.title_th || proj.title_en}
                                 </h4>
                               </button>
@@ -2384,7 +2384,7 @@ export default function ResearchersPage() {
                                   void openPublicationInspect(p.id);
                                 }
                               }}
-                              className="group rounded-md border border-gray-200 bg-gray-50/60 p-4 space-y-1.5 transition hover:border-orange-300 hover:bg-orange-50/35 hover:shadow-2xs cursor-pointer"
+                              className="group rounded-md border border-gray-200 bg-gray-50/60 p-4 space-y-1.5 transition hover:border-[#AEB9F2] hover:bg-[#F1F3FE]/45 hover:shadow-2xs cursor-pointer"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -2409,13 +2409,13 @@ export default function ResearchersPage() {
                                     </span>
                                   )}
                                 </div>
-                                <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-gray-500 group-hover:text-[#C2410C] shrink-0">
+                                <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-gray-500 group-hover:text-[#5668CD] shrink-0">
                                   <span>ดูรายละเอียด</span>
                                   <ChevronRight className="h-3.5 w-3.5" />
                                 </span>
                               </div>
 
-                              <h4 className="text-sm font-semibold text-gray-900 group-hover:text-[#C2410C] leading-snug transition">
+                              <h4 className="text-sm font-semibold text-gray-900 group-hover:text-[#5668CD] leading-snug transition">
                                 {p.title_en || p.title_th}
                               </h4>
 
@@ -2431,7 +2431,7 @@ export default function ResearchersPage() {
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] hover:underline"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5668CD] hover:underline"
                                 >
                                   <span>DOI: {p.doi}</span>
                                   <ExternalLink className="h-3 w-3" />
@@ -2462,7 +2462,7 @@ export default function ResearchersPage() {
             >
               <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-orange-50 border border-orange-200 text-[#C2410C]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F1F3FE] border border-[#D5DCFB] text-[#5668CD]">
                     <UserPlus className="h-4 w-4" />
                   </div>
                   <div>
@@ -2503,7 +2503,7 @@ export default function ResearchersPage() {
                         {
                           value: "INTERNAL",
                           label: "อดีตบุคลากร / ภายใน มจพ.",
-                          activeClass: "border-[#C2410C] bg-orange-50 text-[#9A3412]",
+                          activeClass: "border-[#5668CD] bg-[#F1F3FE] text-[#3D4EB3]",
                         },
                         {
                           value: "EXTERNAL",
@@ -2545,7 +2545,7 @@ export default function ResearchersPage() {
                         setCreateForm((prev) => ({ ...prev, prefix_title: e.target.value }))
                       }
                       placeholder="เช่น ผศ.ดร."
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                   <div className="sm:col-span-5 space-y-1">
@@ -2559,7 +2559,7 @@ export default function ResearchersPage() {
                         setCreateForm((prev) => ({ ...prev, full_name_th: e.target.value }))
                       }
                       placeholder="เช่น สมชาย ใจดี"
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                   <div className="sm:col-span-4 space-y-1">
@@ -2573,7 +2573,7 @@ export default function ResearchersPage() {
                         setCreateForm((prev) => ({ ...prev, full_name_en: e.target.value }))
                       }
                       placeholder="เช่น Somchai Jaidee"
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2589,7 +2589,7 @@ export default function ResearchersPage() {
                       onChange={(e) =>
                         setCreateForm((prev) => ({ ...prev, department_id: e.target.value }))
                       }
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
                     >
                       <option value="">
                         {createForm.affiliation_status === "EXTERNAL"
@@ -2615,7 +2615,7 @@ export default function ResearchersPage() {
                         setCreateForm((prev) => ({ ...prev, academic_position: e.target.value }))
                       }
                       placeholder="เช่น ผู้ช่วยศาสตราจารย์"
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
@@ -2630,7 +2630,7 @@ export default function ResearchersPage() {
                         setCreateForm((prev) => ({ ...prev, position_type: e.target.value }))
                       }
                       placeholder="เช่น สายวิชาการ"
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2647,7 +2647,7 @@ export default function ResearchersPage() {
                 <button
                   type="submit"
                   disabled={creating}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#9A3412] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3D4EB3] disabled:opacity-50"
                 >
                   {creating ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

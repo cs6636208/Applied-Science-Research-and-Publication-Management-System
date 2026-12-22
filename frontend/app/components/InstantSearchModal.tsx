@@ -43,15 +43,15 @@ function getTypeMeta(type: InstantSearchDoc["type"]) {
       return {
         label: "ผลงานตีพิมพ์",
         icon: BookOpen,
-        chipClass: "bg-orange-50 text-[#C2410C] border-orange-200",
-        iconBg: "bg-orange-50 text-[#EA580C]",
+        chipClass: "bg-[#F1F3FE] text-[#5668CD] border-[#D5DCFB]",
+        iconBg: "bg-[#F1F3FE] text-[#7F91EE]",
       };
     case "project":
       return {
         label: "โครงการทุนวิจัย",
         icon: FolderKanban,
-        chipClass: "bg-amber-50 text-amber-900 border-amber-200",
-        iconBg: "bg-amber-50 text-[#D97706]",
+        chipClass: "bg-[#EFFAF8] text-[#2F8B7A] border-[#BDE9E1]",
+        iconBg: "bg-[#EFFAF8] text-[#49AD9B]",
       };
     case "researcher":
       return {
@@ -81,7 +81,7 @@ function HighlightText({ text, query }: { text: string; query: string }) {
         part.toLowerCase() === q.toLowerCase() ? (
           <mark
             key={i}
-            className="rounded-xs bg-amber-200/80 px-0.5 font-semibold text-gray-950"
+            className="rounded-xs bg-[#E6EAFE] px-0.5 font-semibold text-[#283585]"
           >
             {part}
           </mark>
@@ -239,7 +239,7 @@ export default function InstantSearchModal({
       <div className="surface-float w-full max-w-2xl overflow-hidden rounded-2xl border border-gray-200/90 bg-white">
         {/* Search Input Row */}
         <div className="flex items-center gap-3 border-b border-gray-200/80 px-4 py-3.5">
-          <Search className="h-5 w-5 shrink-0 text-[#C2410C]" />
+          <Search className="h-5 w-5 shrink-0 text-[#7F91EE]" />
           <input
             ref={inputRef}
             type="text"
@@ -281,7 +281,7 @@ export default function InstantSearchModal({
                 onClick={() => setTypeFilter(tab.id)}
                 className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                   typeFilter === tab.id
-                    ? "bg-[#C2410C] text-white shadow-2xs"
+                    ? "bg-[#7F91EE] text-white shadow-2xs"
                     : "text-gray-600 hover:bg-white hover:text-gray-900"
                 }`}
               >
@@ -311,7 +311,7 @@ export default function InstantSearchModal({
                     key={item}
                     type="button"
                     onClick={() => setQuery(item)}
-                    className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-gray-700 hover:border-orange-300 hover:bg-orange-50 hover:text-[#C2410C] transition"
+                    className="rounded-full border border-[#E6E9F4] bg-[#F8F9FD] px-2.5 py-0.5 text-gray-700 hover:border-[#AEB9F2] hover:bg-[#F1F3FE] hover:text-[#5668CD] transition"
                   >
                     {item}
                   </button>
@@ -320,7 +320,7 @@ export default function InstantSearchModal({
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="inline-flex items-center gap-1 text-gray-400 mr-1">
-                <Sparkles className="h-3 w-3 text-amber-500" />
+                <Sparkles className="h-3 w-3 text-[#5EC4B2]" />
                 <span>คำค้นยอดนิยม:</span>
               </span>
               {QUICK_SUGGESTIONS.map((s) => (
@@ -328,7 +328,7 @@ export default function InstantSearchModal({
                   key={s}
                   type="button"
                   onClick={() => setQuery(s)}
-                  className="rounded-full border border-orange-200/70 bg-orange-50/50 px-2.5 py-0.5 text-[#C2410C] font-medium hover:bg-orange-100/70 transition"
+                  className="rounded-full border border-[#D5DCFB] bg-[#F1F3FE]/80 px-2.5 py-0.5 text-[#5668CD] font-medium hover:bg-[#E6EAFE] transition"
                 >
                   {s}
                 </button>
@@ -360,7 +360,7 @@ export default function InstantSearchModal({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => navigateToResult(doc)}
                   className={`flex w-full items-start gap-3 px-4 py-3 text-left transition ${
-                    isActive ? "bg-orange-50/75" : "hover:bg-gray-50"
+                    isActive ? "bg-[#F1F3FE]/85" : "hover:bg-[#F8F9FD]"
                   }`}
                 >
                   <span
@@ -390,7 +390,7 @@ export default function InstantSearchModal({
                     </span>
                     <ArrowRight
                       className={`h-3.5 w-3.5 transition ${
-                        isActive ? "text-[#C2410C] translate-x-0.5" : "text-gray-300"
+                        isActive ? "text-[#5668CD] translate-x-0.5" : "text-gray-300"
                       }`}
                     />
                   </div>

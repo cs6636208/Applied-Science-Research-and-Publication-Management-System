@@ -191,7 +191,7 @@ function getQuartileBadge(q?: string | null) {
     case "Q1":
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "Q2":
-      return "bg-orange-50 text-[#C2410C] border-orange-200";
+      return "bg-[#F1F3FE] text-[#5668CD] border-[#D5DCFB]";
     case "Q3":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "Q4":
@@ -792,7 +792,7 @@ export default function RecordsPage() {
         <div className="page-header-institutional rounded-2xl p-5 sm:p-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
-              <Link href="/" className="hover:text-[#C2410C]">
+              <Link href="/" className="hover:text-[#5668CD]">
                 หน้าแรก
               </Link>
               <span>/</span>
@@ -970,21 +970,21 @@ export default function RecordsPage() {
                 prev === "EXTERNAL_COAUTHOR" ? "ALL" : "EXTERNAL_COAUTHOR"
               )
             }
-            className={`surface-card rounded-xl p-4 text-left transition hover:border-orange-300 ${
+            className={`surface-card rounded-xl p-4 text-left transition hover:border-[#AEB9F2] ${
               selectedCollab === "EXTERNAL_COAUTHOR"
-                ? "border-orange-400 bg-orange-50/40 ring-1 ring-orange-300"
+                ? "border-[#7F91EE] bg-[#F1F3FE]/50 ring-1 ring-[#AEB9F2]"
                 : ""
             }`}
           >
             <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-gray-500">
               <span>ร่วมมือผู้วิจัยภายนอก/ต่างชาติ</span>
               {selectedCollab === "EXTERNAL_COAUTHOR" && (
-                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                <span className="rounded bg-[#E6EAFE] px-1.5 py-0.5 text-[10px] font-semibold text-[#5668CD]">
                   กำลังกรอง
                 </span>
               )}
             </div>
-            <div className="mt-1 font-heading text-2xl font-bold text-[#C2410C] tabular-nums">
+            <div className="mt-1 font-heading text-2xl font-bold text-[#5668CD] tabular-nums">
               {loading ? "—" : summaryStats.extCollabCount.toLocaleString()}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-500">
@@ -1002,7 +1002,7 @@ export default function RecordsPage() {
               placeholder="ค้นหาชื่อบทความ ชื่ออาจารย์ผู้วิจัย ชื่อวารสาร รหัส DOI, Scopus EID หรือโครงการวิจัยที่เกี่ยวข้อง..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-[#C2410C] focus:outline-none"
+              className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-[#5668CD] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -1020,7 +1020,7 @@ export default function RecordsPage() {
               <select
                 value={selectedPublicationType}
                 onChange={(e) => setSelectedPublicationType(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">ประเภท: ทั้งหมด</option>
                 <option value="Journal Article">บทความวารสาร</option>
@@ -1031,7 +1031,7 @@ export default function RecordsPage() {
               <select
                 value={selectedDatabase}
                 onChange={(e) => setSelectedDatabase(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">ฐานข้อมูล: ทั้งหมด</option>
                 <option value="Scopus">Scopus</option>
@@ -1042,7 +1042,7 @@ export default function RecordsPage() {
               <select
                 value={selectedCollab}
                 onChange={(e) => setSelectedCollab(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">ลักษณะผลงาน: ทั้งหมด</option>
                 <option value="EXTERNAL_COAUTHOR">ร่วมมือภายนอก/ต่างชาติ</option>
@@ -1052,7 +1052,7 @@ export default function RecordsPage() {
               <select
                 value={selectedDepartment}
                 onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="max-w-[280px] truncate rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="max-w-[280px] truncate rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">หน่วยงาน / ภาควิชา: ทั้งหมด</option>
                 {departments.map((department) => (
@@ -1068,7 +1068,7 @@ export default function RecordsPage() {
               <select
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">ปีที่ตีพิมพ์: ทั้งหมด</option>
                 {availableYears.map((yr) => (
@@ -1081,7 +1081,7 @@ export default function RecordsPage() {
               <select
                 value={selectedSdg}
                 onChange={(e) => setSelectedSdg(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#C2410C] focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-[#5668CD] focus:outline-none"
               >
                 <option value="ALL">SDG: ทั้งหมด</option>
                 {Array.from({ length: 17 }, (_, i) => i + 1).map((n) => (
@@ -1103,7 +1103,7 @@ export default function RecordsPage() {
                     onClick={() => setSelectedQuartile(q)}
                     className={`rounded px-2.5 py-1 font-medium border transition ${
                       active
-                        ? "border-[#C2410C] bg-orange-50 text-[#C2410C] font-semibold"
+                        ? "border-[#5668CD] bg-[#F1F3FE] text-[#5668CD] font-semibold"
                         : "border-gray-200 bg-gray-50 text-gray-600 hover:border-gray-300 hover:text-gray-900"
                     }`}
                   >
@@ -1142,7 +1142,7 @@ export default function RecordsPage() {
                 setSelectedYear("ALL");
                 setSelectedSdg("ALL");
               }}
-              className="font-medium text-[#C2410C] hover:underline"
+              className="font-medium text-[#5668CD] hover:underline"
             >
               ล้างตัวกรองทั้งหมด
             </button>
@@ -1171,7 +1171,7 @@ export default function RecordsPage() {
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-4 py-2 text-xs font-medium text-white hover:bg-[#9A3412]"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-4 py-2 text-xs font-medium text-white hover:bg-[#3D4EB3]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>เพิ่มผลงานใหม่</span>
@@ -1190,7 +1190,7 @@ export default function RecordsPage() {
                 <article
                   key={pub.id}
                   onClick={() => openPublicationModal(pub)}
-                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-orange-300"
+                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-[#AEB9F2]"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1 space-y-2.5">
@@ -1237,7 +1237,7 @@ export default function RecordsPage() {
                         )}
 
                         {pub.is_student_graduation?.trim().toUpperCase() === "Y" && (
-                          <span className="inline-flex items-center gap-1 rounded border border-orange-200 bg-orange-50/70 px-2 py-0.5 text-[11px] font-medium text-[#C2410C]">
+                          <span className="inline-flex items-center gap-1 rounded border border-[#D5DCFB] bg-[#F1F3FE]/80 px-2 py-0.5 text-[11px] font-medium text-[#5668CD]">
                             <GraduationCap className="h-3 w-3" />
                             <span>สำเร็จการศึกษา</span>
                           </span>
@@ -1249,7 +1249,7 @@ export default function RecordsPage() {
                               key={department.name}
                               className={`rounded border px-2 py-0.5 text-[11px] ${
                                 department.is_primary
-                                  ? "border-orange-200 bg-orange-50 text-[#C2410C] font-medium"
+                                  ? "border-[#D5DCFB] bg-[#F1F3FE] text-[#5668CD] font-medium"
                                   : "border-gray-200 bg-gray-50 text-gray-600"
                               }`}
                             >
@@ -1276,7 +1276,7 @@ export default function RecordsPage() {
 
                       {/* Row 2: Title */}
                       <div>
-                        <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#C2410C] transition leading-snug line-clamp-2">
+                        <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#5668CD] transition leading-snug line-clamp-2">
                           {pub.title_en || pub.title_th}
                         </h2>
                         {pub.title_th && pub.title_th !== pub.title_en && (
@@ -1360,7 +1360,7 @@ export default function RecordsPage() {
                           ))}
                           {pub.related_project && (
                             <span className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600 max-w-md truncate">
-                              <FolderKanban className="h-3 w-3 text-[#C2410C] shrink-0" />
+                              <FolderKanban className="h-3 w-3 text-[#5668CD] shrink-0" />
                               <span className="truncate">โครงการ: {pub.related_project}</span>
                             </span>
                           )}
@@ -1377,7 +1377,7 @@ export default function RecordsPage() {
                         <button
                           type="button"
                           onClick={() => openPublicationModal(pub)}
-                          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-[#C2410C] hover:text-[#C2410C] transition"
+                          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-[#5668CD] hover:text-[#5668CD] transition"
                         >
                           ดูรายละเอียด
                         </button>
@@ -1410,7 +1410,7 @@ export default function RecordsPage() {
                             href={buildDoiHref(pub.doi)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded border border-orange-200 bg-orange-50/70 px-2 py-0.5 text-[11px] font-semibold text-[#C2410C] hover:bg-orange-100"
+                            className="inline-flex items-center gap-1 rounded border border-[#D5DCFB] bg-[#F1F3FE]/80 px-2 py-0.5 text-[11px] font-semibold text-[#5668CD] hover:bg-[#E6EAFE]"
                           >
                             <span>เปิด DOI</span>
                             <ExternalLink className="h-3 w-3" />
@@ -1537,7 +1537,7 @@ export default function RecordsPage() {
               {/* Modal Body */}
               <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
                 {/* 1. Direct Access Actions (DOI / External Source / Copy APA Citation) */}
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-orange-200/80 bg-orange-50/40 p-3.5">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#D5DCFB] bg-[#F1F3FE]/50 p-3.5">
                   {activeModalPub.doi && (
                     <a
                       href={buildDoiHref(activeModalPub.doi)}
@@ -1554,7 +1554,7 @@ export default function RecordsPage() {
                       href={activeModalPub.external_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-800 hover:border-[#C2410C] hover:text-[#C2410C] transition"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3.5 py-2 text-xs font-medium text-gray-800 hover:border-[#5668CD] hover:text-[#5668CD] transition"
                     >
                       <span>เปิดหน้าบทความต้นฉบับ</span>
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -1740,9 +1740,9 @@ export default function RecordsPage() {
                             href={`/researchers?q=${encodeURIComponent(
                               auth.full_name_th || auth.full_name_en || ""
                             )}`}
-                            className="group rounded-lg border border-orange-200/80 bg-orange-50/40 px-3 py-2 text-xs hover:border-[#C2410C] hover:bg-orange-50 transition"
+                            className="group rounded-lg border border-[#D5DCFB] bg-[#F1F3FE]/50 px-3 py-2 text-xs hover:border-[#5668CD] hover:bg-[#F1F3FE] transition"
                           >
-                            <div className="font-semibold text-gray-900 group-hover:text-[#C2410C]">
+                            <div className="font-semibold text-gray-900 group-hover:text-[#5668CD]">
                               {auth.prefix_title ? `${auth.prefix_title} ` : ""}
                               {auth.full_name_th || auth.full_name_en}
                             </div>
@@ -1859,7 +1859,7 @@ export default function RecordsPage() {
                                         href={entry.value}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-[#C2410C] hover:underline break-all"
+                                        className="inline-flex items-center gap-1 text-[#5668CD] hover:underline break-all"
                                       >
                                         <span>{entry.value}</span>
                                         <ExternalLink className="h-3 w-3 shrink-0" />
@@ -1972,7 +1972,7 @@ export default function RecordsPage() {
                       placeholder="Deep Learning Framework for Smart City Optimization"
                       value={formData.title_en}
                       onChange={(e) => setFormData({ ...formData, title_en: e.target.value })}
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1983,7 +1983,7 @@ export default function RecordsPage() {
                       type="text"
                       value={formData.title_th}
                       onChange={(e) => setFormData({ ...formData, title_th: e.target.value })}
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1999,7 +1999,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.journal_name}
                         onChange={(e) => setFormData({ ...formData, journal_name: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2008,7 +2008,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.issn}
                         onChange={(e) => setFormData({ ...formData, issn: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2020,7 +2020,7 @@ export default function RecordsPage() {
                         onChange={(e) =>
                           setFormData({ ...formData, publication_type: e.target.value })
                         }
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       >
                         <option value="Journal Article">บทความวารสาร (Journal Article)</option>
                         <option value="Conference Proceeding">
@@ -2037,7 +2037,7 @@ export default function RecordsPage() {
                       <select
                         value={formData.quartile}
                         onChange={(e) => setFormData({ ...formData, quartile: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       >
                         <option value="Q1">Quartile 1 (Q1)</option>
                         <option value="Q2">Quartile 2 (Q2)</option>
@@ -2055,7 +2055,7 @@ export default function RecordsPage() {
                         step="0.1"
                         value={formData.percentile}
                         onChange={(e) => setFormData({ ...formData, percentile: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2064,7 +2064,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.volume}
                         onChange={(e) => setFormData({ ...formData, volume: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2073,7 +2073,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.issue_number}
                         onChange={(e) => setFormData({ ...formData, issue_number: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2082,7 +2082,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.page_range}
                         onChange={(e) => setFormData({ ...formData, page_range: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2095,7 +2095,7 @@ export default function RecordsPage() {
                         onChange={(e) =>
                           setFormData({ ...formData, published_date: e.target.value })
                         }
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2108,7 +2108,7 @@ export default function RecordsPage() {
                         onChange={(e) =>
                           setFormData({ ...formData, publication_year: e.target.value })
                         }
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2121,7 +2121,7 @@ export default function RecordsPage() {
                     placeholder="ผศ.ดร.สมชาย ใจดี, รศ.ดร.วิชัย สุขเกษม (คั่นด้วยเครื่องหมายจุลภาค)"
                     value={formData.authors_str}
                     onChange={(e) => setFormData({ ...formData, authors_str: e.target.value })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                   />
                 </div>
 
@@ -2134,7 +2134,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.doi}
                         onChange={(e) => setFormData({ ...formData, doi: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2145,7 +2145,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.scopus_id}
                         onChange={(e) => setFormData({ ...formData, scopus_id: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2156,7 +2156,7 @@ export default function RecordsPage() {
                         type="text"
                         value={formData.external_url}
                         onChange={(e) => setFormData({ ...formData, external_url: e.target.value })}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#C2410C] focus:outline-none"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#5668CD] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2198,7 +2198,7 @@ export default function RecordsPage() {
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#C2410C] px-5 py-2 text-xs font-medium text-white hover:bg-[#9A3412] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#5668CD] px-5 py-2 text-xs font-medium text-white hover:bg-[#3D4EB3] disabled:opacity-50"
                   >
                     {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     <span>{editingPubId ? "บันทึกการแก้ไข" : "บันทึกผลงานใหม่"}</span>

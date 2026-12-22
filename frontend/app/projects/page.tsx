@@ -351,8 +351,8 @@ function getStatusBadge(statusGroup?: string, statusText?: string | null, isOver
       label: "ขอขยายเวลา",
       className: isOverdue
         ? "border-red-300 bg-red-50 text-[#991B1B]"
-        : "border-orange-200 bg-orange-50 text-[#C2410C]",
-      dot: isOverdue ? "bg-[#991B1B]" : "bg-[#EA580C]",
+        : "border-[#D5DCFB] bg-[#F1F3FE] text-[#5668CD]",
+      dot: isOverdue ? "bg-[#991B1B]" : "bg-[#7F91EE]",
     };
   }
   if (st.includes("50%") || st.includes("รายงานความก้าวหน้า")) {
@@ -381,7 +381,7 @@ function getProgramBadgeClass(programGroup: string, sourceType?: string | null) 
     return "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100";
   }
   if (programGroup === "SCI_APPLIED") {
-    return "bg-orange-50 text-[#C2410C] border-orange-200 hover:bg-orange-100";
+    return "bg-[#F1F3FE] text-[#5668CD] border-[#D5DCFB] hover:bg-[#E6EAFE]";
   }
   return "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100";
 }
@@ -816,7 +816,7 @@ export default function ProjectsPage() {
         <div className="page-header-institutional rounded-2xl p-5 sm:p-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <nav className="mb-1.5 flex items-center gap-1.5 text-xs text-gray-500">
-              <Link href="/" className="hover:text-[#C2410C]">
+              <Link href="/" className="hover:text-[#5668CD]">
                 หน้าแรก
               </Link>
               <span>/</span>
@@ -836,7 +836,7 @@ export default function ProjectsPage() {
             <button
               type="button"
               onClick={() => setIsSourceDirectoryOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-orange-200 bg-orange-50 px-3.5 py-2 text-xs font-semibold text-[#C2410C] hover:bg-orange-100 transition"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#D5DCFB] bg-[#F1F3FE] px-3.5 py-2 text-xs font-semibold text-[#5668CD] hover:bg-[#E6EAFE] transition"
             >
               <Building2 className="h-4 w-4" />
               <span>ข้อมูลแหล่งทุนทั้งหมด ({agencies.length || 19})</span>
@@ -915,7 +915,7 @@ export default function ProjectsPage() {
                   setStatusGroup(statusGroup === "EXTENDED" ? "ALL" : "EXTENDED");
                   setCurrentPage(1);
                 }}
-                className="font-semibold text-[#C2410C] hover:underline"
+                className="font-semibold text-[#5668CD] hover:underline"
               >
                 ดูรายการขยายทุน
               </button>
@@ -933,7 +933,7 @@ export default function ProjectsPage() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="ค้นหาชื่อโครงการ เลขที่สัญญา ชื่อหัวหน้าโครงการ ภาควิชา หรือแหล่งทุน..."
-                className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder-gray-400 focus:border-[#C2410C] focus:outline-none"
+                className="w-full rounded-md border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder-gray-400 focus:border-[#5668CD] focus:outline-none"
               />
             </div>
 
@@ -956,7 +956,7 @@ export default function ProjectsPage() {
                   }}
                   className={`rounded px-3 py-1.5 font-medium transition ${
                     sourceType === tab.id
-                      ? "bg-white text-[#C2410C] shadow-2xs font-semibold"
+                      ? "bg-white text-[#5668CD] shadow-2xs font-semibold"
                       : "text-gray-600 hover:text-gray-900"
                   }`}
                 >
@@ -971,7 +971,7 @@ export default function ProjectsPage() {
                 setSelectedYear(e.target.value);
                 setCurrentPage(1);
               }}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 focus:border-[#C2410C] focus:outline-none"
+              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 focus:border-[#5668CD] focus:outline-none"
             >
               <option value="ALL">ทุกปีงบประมาณ (2555–2569)</option>
               {availableYears.map((y) => (
@@ -987,7 +987,7 @@ export default function ProjectsPage() {
                 setStatusGroup(e.target.value);
                 setCurrentPage(1);
               }}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 focus:border-[#C2410C] focus:outline-none"
+              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 focus:border-[#5668CD] focus:outline-none"
             >
               <option value="ALL">สถานะ: ทั้งหมด</option>
               <option value="OVERDUE">เลยกำหนดปิดทุน (Overdue)</option>
@@ -1009,14 +1009,14 @@ export default function ProjectsPage() {
           <div className="space-y-2.5 border-t border-gray-100 pt-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium text-gray-600 flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-[#C2410C]" />
+                <Layers className="h-3.5 w-3.5 text-[#5668CD]" />
                 <span>เลือกประเภทแหล่งทุน (คลิกเพื่อกรองและดูรายละเอียดแหล่งทุน):</span>
               </span>
               {hasActiveFilter && (
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5668CD] hover:underline"
                 >
                   <X className="h-3.5 w-3.5" />
                   <span>ล้างตัวกรองทั้งหมด</span>
@@ -1034,14 +1034,14 @@ export default function ProjectsPage() {
                     onClick={() => selectProgram(prog)}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium border transition ${
                       active
-                        ? "border-[#C2410C] bg-orange-50 text-[#C2410C] font-semibold shadow-2xs"
-                        : "border-gray-200 bg-gray-50 text-gray-700 hover:border-orange-200 hover:bg-orange-50/40"
+                        ? "border-[#5668CD] bg-[#F1F3FE] text-[#5668CD] font-semibold shadow-2xs"
+                        : "border-gray-200 bg-gray-50 text-gray-700 hover:border-[#D5DCFB] hover:bg-[#F1F3FE]/50"
                     }`}
                   >
                     <span>{prog.short_label}</span>
                     <span
                       className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
-                        active ? "bg-[#C2410C] text-white" : "bg-white text-gray-500 border border-gray-200"
+                        active ? "bg-[#5668CD] text-white" : "bg-white text-gray-500 border border-gray-200"
                       }`}
                     >
                       {prog.project_count}
@@ -1082,12 +1082,12 @@ export default function ProjectsPage() {
 
         {/* Active Grant Program / Agency Explanation Banner ("ดูได้ว่าทุนนี้ทำอะไรบ้าง + ลิงก์ทางการ") */}
         {(selectedProgramInfo || selectedAgencyInfo) && (
-          <section className="rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/70 via-amber-50/40 to-white p-5 shadow-2xs">
+          <section className="rounded-xl border border-[#D5DCFB] bg-linear-to-r from-[#F1F3FE]/80 via-[#EFFAF8]/50 to-white p-5 shadow-2xs">
             {selectedProgramInfo ? (
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-2 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded bg-[#C2410C] px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <span className="inline-flex items-center gap-1 rounded bg-[#5668CD] px-2 py-0.5 text-[11px] font-semibold text-white">
                       <Info className="h-3 w-3" />
                       <span>รายละเอียดแหล่งทุน</span>
                     </span>
@@ -1127,7 +1127,7 @@ export default function ProjectsPage() {
                     href={selectedProgramInfo.official_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-[#C2410C] hover:text-[#C2410C] transition"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-[#5668CD] hover:text-[#5668CD] transition"
                   >
                     <span>{selectedProgramInfo.official_label}</span>
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -1137,7 +1137,7 @@ export default function ProjectsPage() {
             ) : selectedAgencyInfo ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
-                  <div className="text-[11px] font-semibold text-[#C2410C]">
+                  <div className="text-[11px] font-semibold text-[#5668CD]">
                     กำลังกรองตามหน่วยงานผู้ให้ทุน
                   </div>
                   <h2 className="font-heading text-base font-bold text-gray-900">
@@ -1204,7 +1204,7 @@ export default function ProjectsPage() {
                 <article
                   key={proj.id}
                   onClick={() => openProjectDetail(proj)}
-                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-orange-300 space-y-3.5"
+                  className="surface-card-hover group cursor-pointer rounded-xl p-5 hover:border-[#AEB9F2] space-y-3.5"
                 >
                   {/* Top Meta Row: Contract Code, Fiscal Year, Department | Deep Crimson Deadline + Program + Status */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1217,7 +1217,7 @@ export default function ProjectsPage() {
                         <span>ปีงบประมาณ {inferFiscalYear(proj.fiscal_year, proj.project_code)}</span>
                       </span>
                       {proj.department_name && (
-                        <span className="rounded border border-orange-200/80 bg-orange-50/70 px-2 py-0.5 text-[11px] font-medium text-[#C2410C]">
+                        <span className="rounded border border-[#D5DCFB] bg-[#F1F3FE]/80 px-2 py-0.5 text-[11px] font-medium text-[#5668CD]">
                           {proj.department_name}
                         </span>
                       )}
@@ -1297,7 +1297,7 @@ export default function ProjectsPage() {
                       </p>
                     )}
 
-                    <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#C2410C] transition leading-snug">
+                    <h2 className="font-heading text-base font-semibold text-gray-900 group-hover:text-[#5668CD] transition leading-snug">
                       {proj.title_th || proj.title_en || "ไม่ระบุชื่อโครงการ"}
                     </h2>
                     {proj.title_en && proj.title_th && proj.title_en !== proj.title_th && (
@@ -1350,7 +1350,7 @@ export default function ProjectsPage() {
                             e.stopPropagation();
                             openGrantInfoByKey(proj.program_group);
                           }}
-                          className="text-left font-semibold text-gray-900 hover:text-[#C2410C] hover:underline leading-snug"
+                          className="text-left font-semibold text-gray-900 hover:text-[#5668CD] hover:underline leading-snug"
                         >
                           {proj.funding_source_name || proj.program_name_th}
                         </button>
@@ -1361,7 +1361,7 @@ export default function ProjectsPage() {
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-0.5 font-medium text-[#C2410C] hover:underline"
+                          className="inline-flex items-center gap-0.5 font-medium text-[#5668CD] hover:underline"
                         >
                           <span>เว็บไซต์แหล่งทุน</span>
                           <ExternalLink className="h-2.5 w-2.5" />
@@ -1441,7 +1441,7 @@ export default function ProjectsPage() {
                       )}
                     </div>
 
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#C2410C] group-hover:underline shrink-0">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#5668CD] group-hover:underline shrink-0">
                       <span>ดูรายละเอียดโครงการ</span>
                       <ChevronRight className="h-3.5 w-3.5" />
                     </span>
@@ -1592,7 +1592,7 @@ export default function ProjectsPage() {
                 {/* 1. Core Key Info (What Users Care About Most) */}
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 text-xs">
                   {/* Funding Source + Direct Links */}
-                  <div className="rounded-lg border border-orange-200/80 bg-orange-50/40 p-4 space-y-2">
+                  <div className="rounded-lg border border-[#D5DCFB] bg-[#F1F3FE]/50 p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-gray-600">แหล่งทุนสนับสนุน</span>
                       <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-700 border border-gray-200">
@@ -1611,7 +1611,7 @@ export default function ProjectsPage() {
                       <button
                         type="button"
                         onClick={() => openGrantInfoByKey(activeProject.program_group)}
-                        className="inline-flex items-center gap-1 rounded border border-orange-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#C2410C] hover:bg-orange-50"
+                        className="inline-flex items-center gap-1 rounded border border-[#AEB9F2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5668CD] hover:bg-[#F1F3FE]"
                       >
                         <BookOpen className="h-3 w-3" />
                         <span>ดูว่าทุนนี้ทำอะไรบ้าง</span>
@@ -1620,7 +1620,7 @@ export default function ProjectsPage() {
                         href={activeProject.agency_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded bg-[#C2410C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#9A3412]"
+                        className="inline-flex items-center gap-1 rounded bg-[#5668CD] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#3D4EB3]"
                       >
                         <span>เว็บไซต์แหล่งทุน</span>
                         <ExternalLink className="h-3 w-3" />
@@ -1727,9 +1727,9 @@ export default function ProjectsPage() {
                           <Link
                             key={r.researcher_id || idx}
                             href={`/researchers?q=${encodeURIComponent(r.full_name_th || r.full_name_en || "")}`}
-                            className="group rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs hover:border-orange-300 hover:bg-orange-50/50 transition"
+                            className="group rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs hover:border-[#AEB9F2] hover:bg-[#F1F3FE]/60 transition"
                           >
-                            <div className="font-semibold text-gray-900 group-hover:text-[#C2410C]">
+                            <div className="font-semibold text-gray-900 group-hover:text-[#5668CD]">
                               {displayName}
                             </div>
                             <div className="text-[11px] text-gray-500">
@@ -1779,7 +1779,7 @@ export default function ProjectsPage() {
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-gray-700">ขั้นตอนการติดตามทุนวิจัย (4 ระยะ)</span>
-                    <span className="font-semibold text-[#C2410C]">
+                    <span className="font-semibold text-[#5668CD]">
                       {activeProject.status || "อยู่ระหว่างดำเนินโครงการตามสัญญา"}
                     </span>
                   </div>
@@ -2045,9 +2045,9 @@ export default function ProjectsPage() {
               onClick={(e) => e.stopPropagation()}
               className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4 bg-gradient-to-r from-orange-50/70 to-white">
+              <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4 bg-linear-to-r from-[#F1F3FE]/80 to-white">
                 <div className="space-y-1">
-                  <span className="inline-flex items-center gap-1 rounded bg-[#C2410C] px-2 py-0.5 text-[10px] font-semibold text-white">
+                  <span className="inline-flex items-center gap-1 rounded bg-[#5668CD] px-2 py-0.5 text-[10px] font-semibold text-white">
                     {activeGrantModal.category === "EXTERNAL"
                       ? "แหล่งทุนวิจัยภายนอก"
                       : "แหล่งทุนวิจัยภายใน มจพ."}
@@ -2141,7 +2141,7 @@ export default function ProjectsPage() {
                               <button
                                 type="button"
                                 onClick={() => selectAgency(agency)}
-                                className="text-left font-semibold text-gray-900 hover:text-[#C2410C] hover:underline"
+                                className="text-left font-semibold text-gray-900 hover:text-[#5668CD] hover:underline"
                               >
                                 {agency.name}
                               </button>
@@ -2161,7 +2161,7 @@ export default function ProjectsPage() {
                                 href={agency.official_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded border border-orange-200 bg-orange-50 px-2.5 py-1 text-[11px] font-medium text-[#C2410C] hover:bg-orange-100"
+                                className="inline-flex items-center gap-1 rounded border border-[#D5DCFB] bg-[#F1F3FE] px-2.5 py-1 text-[11px] font-medium text-[#5668CD] hover:bg-[#E6EAFE]"
                               >
                                 <span>เว็บไซต์</span>
                                 <ExternalLink className="h-3 w-3" />
@@ -2207,7 +2207,7 @@ export default function ProjectsPage() {
                     setActiveGrantModal(null);
                     setActiveProject(null);
                   }}
-                  className="text-xs font-semibold text-[#C2410C] hover:underline"
+                  className="text-xs font-semibold text-[#5668CD] hover:underline"
                 >
                   กรองดูโครงการทั้งหมดในกลุ่มทุนนี้ ({activeGrantModal.project_count} โครงการ) →
                 </button>
@@ -2263,7 +2263,7 @@ export default function ProjectsPage() {
                     {programs.map((prog) => (
                       <div
                         key={prog.key}
-                        className="rounded-lg border border-gray-200 bg-gray-50/70 p-4 space-y-2 hover:border-orange-300 transition"
+                        className="rounded-lg border border-gray-200 bg-gray-50/70 p-4 space-y-2 hover:border-[#AEB9F2] transition"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <h4 className="font-heading text-sm font-bold text-gray-900">
@@ -2285,7 +2285,7 @@ export default function ProjectsPage() {
                                 setIsSourceDirectoryOpen(false);
                                 setActiveGrantModal(prog);
                               }}
-                              className="font-semibold text-[#C2410C] hover:underline"
+                              className="font-semibold text-[#5668CD] hover:underline"
                             >
                               ดูรายละเอียด
                             </button>
@@ -2322,7 +2322,7 @@ export default function ProjectsPage() {
                             <button
                               type="button"
                               onClick={() => selectAgency(agency)}
-                              className="text-left text-xs font-semibold text-gray-900 hover:text-[#C2410C] hover:underline"
+                              className="text-left text-xs font-semibold text-gray-900 hover:text-[#5668CD] hover:underline"
                             >
                               {agency.name}
                             </button>

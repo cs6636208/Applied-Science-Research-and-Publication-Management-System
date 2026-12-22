@@ -105,11 +105,11 @@ export function PubsComboTrendChart({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-3.5 text-gray-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#EA580C]" />
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#7F91EE]" />
             <span>บทความวารสาร (Journal)</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#F59E0B]" />
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#5EC4B2]" />
             <span>ประชุมวิชาการ (Proceeding)</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -121,8 +121,8 @@ export function PubsComboTrendChart({
 
         <div className="min-h-[22px] text-right">
           {active ? (
-            <span className="inline-flex flex-wrap items-center gap-2 rounded-md border border-orange-200 bg-orange-50/90 px-2.5 py-0.5 text-[11px] font-medium text-gray-800 tabular-nums">
-              <strong className="text-[#C2410C]">พ.ศ. {active.year_be}</strong>
+            <span className="inline-flex flex-wrap items-center gap-2 rounded-md border border-[#D5DCFB] bg-[#F1F3FE]/95 px-2.5 py-0.5 text-[11px] font-medium text-gray-800 tabular-nums">
+              <strong className="text-[#5668CD]">พ.ศ. {active.year_be}</strong>
               <span>รวม {active.total.toLocaleString()}</span>
               <span className="text-gray-300">|</span>
               <span>วารสาร {active.journal.toLocaleString()}</span>
@@ -158,7 +158,7 @@ export function PubsComboTrendChart({
                   x2={width - padR}
                   y1={y}
                   y2={y}
-                  stroke={t === 0 ? "#CBD5E1" : "#E5E7EB"}
+                  stroke={t === 0 ? "#CBD5E1" : "#E6E9F4"}
                   strokeDasharray={t === 0 ? undefined : "3 3"}
                   strokeWidth="1"
                 />
@@ -201,8 +201,8 @@ export function PubsComboTrendChart({
                     width={stepX - 4}
                     height={plotH + 4}
                     rx={6}
-                    fill={isSelected ? "#FFF7ED" : "#F8FAFC"}
-                    stroke={isSelected ? "#FDBA74" : "none"}
+                    fill={isSelected ? "#F1F3FE" : "#F8F9FD"}
+                    stroke={isSelected ? "#C7D0F6" : "none"}
                     strokeWidth="1"
                   />
                 )}
@@ -215,7 +215,7 @@ export function PubsComboTrendChart({
                     width={barW}
                     height={Math.max(1.5, procH)}
                     rx={3}
-                    fill={isHovered ? "#D97706" : "#F59E0B"}
+                    fill={isHovered ? "#5EC4B2" : "#5EC4B2"}
                     className="transition-colors"
                   />
                 )}
@@ -228,7 +228,7 @@ export function PubsComboTrendChart({
                     width={barW}
                     height={Math.max(1.5, journalH)}
                     rx={d.proceeding > 0 ? 1 : 3}
-                    fill={isHovered ? "#C2410C" : "#EA580C"}
+                    fill={isHovered ? "#5668CD" : "#7F91EE"}
                     className="transition-colors"
                   />
                 )}
@@ -239,7 +239,7 @@ export function PubsComboTrendChart({
                   y={Math.min(yProc, yJournal) - 5}
                   textAnchor="middle"
                   className={`text-[10px] font-bold tabular-nums ${
-                    isHovered || isSelected ? "fill-[#C2410C]" : "fill-gray-600"
+                    isHovered || isSelected ? "fill-[#5668CD]" : "fill-gray-600"
                   }`}
                 >
                   {d.total}
@@ -251,7 +251,7 @@ export function PubsComboTrendChart({
                   y={height - 14}
                   textAnchor="middle"
                   className={`text-[10px] font-semibold tabular-nums ${
-                    isSelected ? "fill-[#C2410C]" : "fill-gray-700"
+                    isSelected ? "fill-[#5668CD]" : "fill-gray-700"
                   }`}
                 >
                   {d.year_be}
@@ -356,7 +356,7 @@ export function GrantsDualChart({
           {mode === "count" ? (
             <>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#5EC4B2]" />
                 <span>ทุนภายใน มจพ. / คณะฯ</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -404,7 +404,7 @@ export function GrantsDualChart({
                   x2={width - padR}
                   y1={y}
                   y2={y}
-                  stroke={t === 0 ? "#CBD5E1" : "#E5E7EB"}
+                  stroke={t === 0 ? "#CBD5E1" : "#E6E9F4"}
                   strokeDasharray={t === 0 ? undefined : "3 3"}
                   strokeWidth="1"
                 />
@@ -451,8 +451,8 @@ export function GrantsDualChart({
                     width={stepX - 4}
                     height={plotH + 4}
                     rx={6}
-                    fill={isSelected ? "#ECFDF5" : "#F8FAFC"}
-                    stroke={isSelected ? "#6EE7B7" : "none"}
+                    fill={isSelected ? "#EFFAF8" : "#F8F9FD"}
+                    stroke={isSelected ? "#A7E3D8" : "none"}
                   />
                 )}
 
@@ -485,7 +485,7 @@ export function GrantsDualChart({
                         width={barW}
                         height={Math.max(2, intH)}
                         rx={d.external_count > 0 ? 1 : 3}
-                        fill={isHovered ? "#B45309" : "#D97706"}
+                        fill={isHovered ? "#3B9C8B" : "#5EC4B2"}
                       />
                     )}
                   </>
@@ -581,7 +581,7 @@ export function InteractiveDonutChart({
           viewBox="0 0 144 144"
           className="h-full w-full -rotate-90 drop-shadow-[0_3px_6px_rgba(15,23,42,0.08)]"
         >
-          <circle cx="72" cy="72" r={radius} fill="none" stroke="#ECEFF3" strokeWidth="18" />
+          <circle cx="72" cy="72" r={radius} fill="none" stroke="#EEF0F7" strokeWidth="18" />
           {arcs.map((arc) => (
             <circle
               key={arc.label}
@@ -666,7 +666,7 @@ export function CircularGauge({
     <div className="flex items-center gap-3 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2.5">
       <div className="relative h-14 w-14 shrink-0">
         <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90">
-          <circle cx="30" cy="30" r={r} fill="none" stroke="#E5E7EB" strokeWidth="6" />
+          <circle cx="30" cy="30" r={r} fill="none" stroke="#E6E9F4" strokeWidth="6" />
           <circle
             cx="30"
             cy="30"
