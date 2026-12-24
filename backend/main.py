@@ -61,6 +61,10 @@ CORS(app, resources={r"/api/*": {"origins": "*"}})
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret")
 app.config["UPLOAD_FOLDER"] = resolve_upload_folder()
 
+# Register AI Assistant RAG Blueprint (Gemini + ElevenLabs + Grounded Local DB mode)
+from ai_assistant import ai_bp
+app.register_blueprint(ai_bp)
+
 # ============================================================================
 # DATA SCHEMA & ALIASES
 # ============================================================================

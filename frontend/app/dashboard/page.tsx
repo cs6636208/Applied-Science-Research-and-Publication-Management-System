@@ -43,6 +43,7 @@ import {
   PubsComboTrendChart,
   PubYearPoint,
 } from "./components/BiCharts";
+import AiAssistantDrawer from "./components/AiAssistantDrawer";
 
 type InternalProgramStat = {
   key: string;
@@ -278,6 +279,7 @@ export default function DashboardPage() {
   const [projectChartMode, setProjectChartMode] = useState<"count" | "budget">("count");
 
   // DATA.txt Pillar 3: Plan KPI Report state
+  const [aiOpen, setAiOpen] = useState(false);
   const [kpiYear, setKpiYear] = useState<string>("2569");
   const [kpiStats, setKpiStats] = useState<KpiStats | null>(() => getCached<KpiStats>("kpi:2569"));
   const [activePlanTab, setActivePlanTab] = useState<"scopus" | "international" | "industry">(
@@ -288,7 +290,12 @@ export default function DashboardPage() {
   const [planTotal, setPlanTotal] = useState(0);
   const [planLoading, setPlanLoading] = useState(false);
 
-  const fetchAnalytics = async (silent = false, yearVal = filterYear, deptVal = filterDepartment) => {
+  const fetchAnalytics = async (
+    silent = false,
+    yearVal = filterYear,
+    deptVal = filterDepartment,
+    retriesLeft = 1
+  ) => {
     const cacheKey = `dashboard:${yearVal}:${deptVal}`;
     const cached = getCached<AnalyticsResponse>(cacheKey);
     if (cached) {
@@ -313,6 +320,11 @@ export default function DashboardPage() {
         setOffline(true);
       }
     } catch {
+      if (retriesLeft > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        await fetchAnalytics(true, yearVal, deptVal, retriesLeft - 1);
+        return;
+      }
       console.warn("Backend API (/api/dashboard/analytics) is unreachable.");
       setOffline(true);
     } finally {
@@ -320,7 +332,7 @@ export default function DashboardPage() {
     }
   };
 
-  const fetchKpiStats = async (year: string) => {
+  const fetchKpiStats = async (year: string, retriesLeft = 1) => {
     const cached = getCached<KpiStats>(`kpi:${year}`);
     if (cached) setKpiStats(cached);
     try {
@@ -331,6 +343,11 @@ export default function DashboardPage() {
         setCached(`kpi:${year}`, json);
       }
     } catch {
+      if (retriesLeft > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        await fetchKpiStats(year, retriesLeft - 1);
+        return;
+      }
       console.warn("Unable to load KPI stats for dashboard.");
     }
   };
@@ -583,6 +600,15 @@ export default function DashboardPage() {
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
                 <span>รีเฟรช</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAiOpen(true)}
+                className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#C6F3EA]" />
+                <span>ผู้ช่วย AI</span>
               </button>
             </div>
           </div>
@@ -1970,6 +1996,26 @@ export default function DashboardPage() {
           </section>
         )}
       </div>
+
+      {/* AI Assistant Drawer (Grounded RAG + Gemini + Edge TTS / ElevenLabs / Browser Voice) */}
+      <AiAssistantDrawer
+        activeYear={filterYear}
+        activeDepartment={filterDepartment}
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        onApplyFilters={(year, department) => {
+          const nextYear = year && year !== "ALL" ? year : "ALL";
+          setFilterYear(nextYear);
+          if (nextYear !== "ALL") {
+            setKpiYear(nextYear);
+          }
+          setFilterDepartment(
+            department && department !== "ALL" && department !== "COMPARE"
+              ? department
+              : "ALL"
+          );
+        }}
+      />
     </main>
   );
 }
